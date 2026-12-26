@@ -28,6 +28,7 @@ export class MobileRenderer {
     this.shockwaves = [];
     this.dust = [];
     this.beltParcels = [];
+    this.sparks = [];
     this.cranePhases = [0, 0, 0];
   }
 
@@ -55,16 +56,18 @@ export class MobileRenderer {
       } else if (e.type === 'truck_dispatched') {
         const pad = MOBILE_CONFIG.TRUCK_BAYS[e.bayId] && MOBILE_CONFIG.TRUCK_BAYS[e.bayId].cashPad;
         if (pad) {
+          const streakSuffix = (!e.early && sim.streakMultiplier > 1) ? ` ×${sim.streakMultiplier.toFixed(1)}` : '';
           const text = e.early
             ? (e.amount > 0 ? `EARLY +$${Math.round(e.amount)}` : 'CYCLED')
-            : `FULL +$${Math.round(e.amount)}!`;
+            : `FULL +$${Math.round(e.amount)}!${streakSuffix}`;
           this.spawnPopup(pad.x + pad.w * 0.5, pad.y - 10, text, e.early ? '#FF9F1C' : '#F4D35E', e.early ? 1.0 : 1.15);
         }
       } else if (e.type === 'train_dispatched') {
         const pad = MOBILE_CONFIG.RAIL_TERMINAL.cashPad;
+        const streakSuffix = (!e.early && sim.streakMultiplier > 1) ? ` ×${sim.streakMultiplier.toFixed(1)}` : '';
         const text = e.early
           ? (e.amount > 0 ? `EARLY +$${Math.round(e.amount)}` : 'TRAIN CYCLED')
-          : `FULL TRAIN +$${Math.round(e.amount)}!`;
+          : `FULL TRAIN +$${Math.round(e.amount)}!${streakSuffix}`;
         this.spawnPopup(pad.x + pad.w * 0.5, pad.y - 18, text, e.early ? '#FF9F1C' : '#F4D35E', 1.2);
       } else if (e.type === 'vip_delivered') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 54, `VIP +$${e.bonus}`, '#F4D35E', 1.2);
@@ -72,9 +75,11 @@ export class MobileRenderer {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 54, `-$${e.penalty} VIP`, '#FF8A95');
       } else if (e.type === 'pad_unlocked') {
         this.shockwaves.push({ x: e.x, y: e.y, r: 16, maxR: 135, alpha: 1 });
+        this.spawnSparks(e.x, e.y, '#F4D35E', 12);
         this.spawnPopup(e.x, e.y - 34, `${e.label}!`, '#F4D35E', 1.18);
       } else if (e.type === 'overclock_started') {
         this.shockwaves.push({ x: e.x, y: e.y, r: 20, maxR: 220, alpha: 1 });
+        this.spawnSparks(e.x, e.y, '#2EC4B6', 14);
         this.spawnPopup(e.x, e.y - 38, '⚡ 2× TURBO!', '#2EC4B6', 1.28);
       } else if (e.type === 'streak_lost') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 52, 'STREAK RESET', '#FF8A95', 1.1);
@@ -98,14 +103,17 @@ export class MobileRenderer {
         this.spawnPopup(e.x, e.y - 26, '🔧 STALL!', '#FF8A95', 1.1);
       } else if (e.type === 'wrench_rescue') {
         this.shockwaves.push({ x: e.x, y: e.y, r: 10, maxR: 84, alpha: 1 });
+        this.spawnSparks(e.x, e.y, '#6EE7B7', 10);
         const label = e.byForeman ? `🔧 NITRO 1.5× +$${e.bonus}` : `🚛 TOW +$${e.bonus}`;
         this.spawnPopup(e.x, e.y - 28, label, '#6EE7B7', 1.2);
       } else if (e.type === 'port_chartered') {
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
+        this.spawnSparks(sim.foreman.x, sim.foreman.y, '#F4D35E', 16);
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 54, `⚓ PORT ${e.portIndex}: ${e.city.toUpperCase()}`, '#F4D35E', 1.35);
       } else if (e.type === 'flagship_complete') {
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 5, maxR: 190, alpha: 1 });
+        this.spawnSparks(sim.foreman.x, sim.foreman.y, '#F4D35E', 18);
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 60, `★ ${e.flagshipName || 'SS HAMBURG'}! ★`, '#F4D35E', 1.4);
       } else if (e.type === 'bailout') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 44, `LOAN +$${e.amount}`, '#6EE7B7', 1.2);
@@ -121,6 +129,15 @@ export class MobileRenderer {
   spawnPopup(x, y, text, color = '#FFFFFF', scale = 1) {
     if (this.popups.length > 36) this.popups.shift();
     this.popups.push({ x, y, text, color, scale, t: 0, dur: 1.05 });
+  }
+
+  spawnSparks(x, y, color = '#F4D35E', count = 10) {
+    for (let i = 0; i < count; i += 1) {
+      if (this.sparks.length >= 40) this.sparks.shift();
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+      const spd = 75 + Math.random() * 115;
+      this.sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, color, t: 0, dur: 0.42 });
+    }
   }
 
   updateFX(dt, sim) {
@@ -139,6 +156,15 @@ export class MobileRenderer {
     for (let i = this.beltParcels.length - 1; i >= 0; i -= 1) {
       this.beltParcels[i].t += dt;
       if (this.beltParcels[i].t >= this.beltParcels[i].dur) this.beltParcels.splice(i, 1);
+    }
+    for (let i = this.sparks.length - 1; i >= 0; i -= 1) {
+      const sp = this.sparks[i];
+      sp.t += dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vx *= Math.max(0, 1 - dt * 3.5);
+      sp.vy *= Math.max(0, 1 - dt * 3.5);
+      if (sp.t >= sp.dur) this.sparks.splice(i, 1);
     }
     for (let i = this.popups.length - 1; i >= 0; i -= 1) {
       this.popups[i].t += dt;
@@ -307,6 +333,15 @@ export class MobileRenderer {
       ctx.textAlign = 'center';
       ctx.fillText('MUD · 30% VEHICLE SPEED', 0, 4);
       ctx.restore();
+    }
+
+    // Subtle Charter city stencil watermark on the dockyard
+    if (charter) {
+      ctx.fillStyle = 'rgba(244, 241, 222, 0.13)';
+      ctx.font = '800 22px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${charter.city.toUpperCase()} · PORT ${charter.portIndex}`, 430, 790);
     }
 
     // Perimeter border shadow
@@ -1402,6 +1437,19 @@ export class MobileRenderer {
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Pooled spark particles
+    for (let i = 0; i < this.sparks.length; i += 1) {
+      const sp = this.sparks[i];
+      const alpha = Math.max(0, 1 - sp.t / sp.dur);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 3.2 * alpha + 1.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Parabolic cargo transfer arcs

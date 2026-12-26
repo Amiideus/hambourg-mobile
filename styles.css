@@ -411,10 +411,37 @@ html, body {
   color: var(--hud-muted);
 }
 
-.btn-gold {
-  background: linear-gradient(180deg, #F4D35E 0%, #D97706 100%);
-  color: #14213D;
-  border-color: transparent;
+.menu-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.m-stat {
+  background: var(--sheet-surface);
+  border-radius: 10px;
+  padding: 6px 4px;
+  text-align: center;
+}
+
+.m-stat-k {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--hud-muted);
+}
+
+.m-stat-v {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #F4F1DE;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tag-gold {

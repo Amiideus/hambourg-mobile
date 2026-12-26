@@ -66,6 +66,17 @@ export class SoundFX {
     }
   }
 
+  vibrate(pattern) {
+    if (this.muted) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // Ignore vibration errors in unsupported browsers
+    }
+  }
+
   playEvents(events) {
     if (this.muted || !this.ctx || !Array.isArray(events) || events.length === 0) return;
     for (let i = 0; i < events.length; i += 1) {
@@ -77,6 +88,7 @@ export class SoundFX {
           const step = Math.min(10, (e.stackLen || 1) - 1);
           const f = 320 * Math.pow(1.075, step);
           this.playTone(f, 0.085, 'triangle', 0.07, f * 1.18);
+          this.vibrate(8);
         }
       } else if (e.type === 'item_loaded') {
         const now = performance.now();
@@ -92,13 +104,16 @@ export class SoundFX {
       } else if (e.type === 'truck_dispatched') {
         this.playTone(185, 0.18, 'sawtooth', 0.032, 185, 0);
         this.playTone(233, 0.22, 'sawtooth', 0.028, 233, 0.02);
+        this.vibrate(16);
       } else if (e.type === 'train_dispatched') {
         this.playTone(146, 0.34, 'sawtooth', 0.036, 146, 0);
         this.playTone(220, 0.34, 'sawtooth', 0.03, 220, 0.03);
+        this.vibrate(16);
       } else if (e.type === 'pad_unlocked') {
         this.playTone(523, 0.12, 'triangle', 0.08, 523, 0);
         this.playTone(659, 0.14, 'triangle', 0.08, 659, 0.08);
         this.playTone(784, 0.26, 'triangle', 0.09, 1046, 0.16);
+        this.vibrate([18, 28, 24]);
       } else if (e.type === 'vip_delivered') {
         this.playTone(880, 0.12, 'triangle', 0.07, 1175, 0);
         this.playTone(1318, 0.22, 'sine', 0.07, 1568, 0.08);
@@ -107,6 +122,7 @@ export class SoundFX {
       } else if (e.type === 'overclock_started') {
         this.playTone(392, 0.14, 'sawtooth', 0.05, 784, 0);
         this.playTone(587, 0.22, 'triangle', 0.07, 1175, 0.07);
+        this.vibrate([18, 28, 24]);
       } else if (e.type === 'streak_lost') {
         this.playTone(210, 0.24, 'sawtooth', 0.04, 110, 0);
       } else if (e.type === 'express_train_arrived') {
@@ -125,6 +141,7 @@ export class SoundFX {
       } else if (e.type === 'wrench_rescue') {
         this.playTone(540, 0.07, 'triangle', 0.07, 760, 0);
         this.playTone(680, 0.18, 'sawtooth', 0.045, 1180, 0.06);
+        this.vibrate(16);
       } else if (e.type === 'blueprint_spent') {
         this.playTone(523, 0.09, 'triangle', 0.07, 523, 0);
         this.playTone(659, 0.1, 'triangle', 0.07, 659, 0.07);
@@ -133,11 +150,13 @@ export class SoundFX {
         this.playTone(196, 0.3, 'sawtooth', 0.035, 196, 0);
         this.playTone(523, 0.15, 'triangle', 0.08, 659, 0.12);
         this.playTone(784, 0.32, 'triangle', 0.09, 1046, 0.24);
+        this.vibrate([18, 28, 24]);
       } else if (e.type === 'flagship_complete') {
         this.playTone(523, 0.14, 'triangle', 0.08, 523, 0);
         this.playTone(659, 0.14, 'triangle', 0.08, 659, 0.1);
         this.playTone(784, 0.16, 'triangle', 0.09, 784, 0.2);
         this.playTone(1046, 0.42, 'triangle', 0.1, 1046, 0.32);
+        this.vibrate([18, 28, 24]);
       }
     }
   }

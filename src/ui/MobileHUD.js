@@ -62,6 +62,7 @@ export class MobileHUD {
     this.btnVictoryRestart = document.getElementById('btn-victory-restart');
     this.elSheetBpGroup = document.getElementById('sheet-blueprints-group');
     this.elSheetBlueprints = document.getElementById('sheet-blueprints');
+    this.elRunStats = document.getElementById('sheet-run-stats');
     this.elTelemetry = document.getElementById('hud-telemetry');
     this.speedButtons = Array.from(document.querySelectorAll('.btn-speed'));
     this.lastVictoryRendered = false;
@@ -452,7 +453,15 @@ export class MobileHUD {
       ].map(([label, val]) => `<div class="v-stat"><div class="v-stat-label">${label}</div><div class="v-stat-val">${val}</div></div>`).join('');
     }
 
-    // Telemetry line inside menu
+    // Telemetry & live run stats inside menu
+    if (this.elRunStats) {
+      this.elRunStats.innerHTML = [
+        ['Port', `P${this.sim.portIndex} ${charter.city}`],
+        ['Ships', `${this.sim.world.stats.shipsServed}`],
+        ['Trains', `${this.sim.world.stats.trainsDispatched}`],
+        ['Rescues', `${this.sim.world.stats.stallsRescued || 0}`],
+      ].map(([k, v]) => `<div class="m-stat"><div class="m-stat-k">${k}</div><div class="m-stat-v">${v}</div></div>`).join('');
+    }
     const congPct = Math.round(this.sim.metrics.avgCongestion * 100);
     this.elTelemetry.textContent = `${Math.round(fps)} FPS · ${meanTickMs.toFixed(2)} ms/tick · ${this.sim.fleet.units.length} Units · Cong ${congPct}%`;
   }

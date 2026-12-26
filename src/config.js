@@ -23,8 +23,8 @@ export const MOBILE_CONFIG = {
   },
 
   FOREMAN: {
-    spawnX: 225,
-    spawnY: 620,
+    spawnX: 184,
+    spawnY: 460,
     baseSpeed: 230,
     exoSpeedMultiplier: 1.28,
     radius: 20,

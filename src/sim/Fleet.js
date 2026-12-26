@@ -259,6 +259,13 @@ export class FleetManager {
         return { sourceType: 'WAREHOUSE', letter, kind: bin[i].kind, pos: rectCenter(MOBILE_CONFIG.WAREHOUSE.chutePads[letter]) };
       }
     }
+    if (preferKind === 'CRATE') {
+      for (let i = bin.length - 1; i >= 0; i -= 1) {
+        if (bin[i].kind === 'TEU') {
+          return { sourceType: 'WAREHOUSE', letter, kind: 'TEU', pos: rectCenter(MOBILE_CONFIG.WAREHOUSE.chutePads[letter]) };
+        }
+      }
+    }
     return null;
   }
 
@@ -272,7 +279,10 @@ export class FleetManager {
     for (let i = 0; i < world.berths.length; i += 1) {
       const b = world.berths[i];
       if (!b.unlocked || i === skipBerthId || b.staging.length === 0) continue;
-      const match = b.staging.find((c) => c.letter === letter && (!preferKind || c.kind === preferKind));
+      let match = b.staging.find((c) => c.letter === letter && (!preferKind || c.kind === preferKind));
+      if (!match && preferKind === 'CRATE') {
+        match = b.staging.find((c) => c.letter === letter && c.kind === 'TEU');
+      }
       if (!match) continue;
       const score = b.staging.length + (match.vip ? 40 : 0);
       if (score > bestScore) {
