@@ -91,6 +91,7 @@ export class MobileSimulation {
         break;
       case 'pad_warehouse':
         this.world.warehouseUnlocked = true;
+        this.fleet.onPortUpgraded('WAREHOUSE', this.world, this.roadNetwork);
         break;
       case 'pad_bay3':
         this.world.truckBays[2].unlocked = true;
@@ -102,13 +103,16 @@ export class MobileSimulation {
         break;
       case 'pad_road_main':
         this.roadNetwork.setPavedByPad('pad_road_main', true);
+        this.fleet.onPortUpgraded('ROAD', this.world, this.roadNetwork);
         break;
       case 'pad_road_dual':
         this.roadNetwork.setPavedByPad('pad_road_dual', true);
+        this.fleet.onPortUpgraded('ROAD', this.world, this.roadNetwork);
         break;
       case 'pad_berth2':
         this.world.berths[1].unlocked = true;
         this.world.berths[1].hasWinch = true;
+        this.fleet.onPortUpgraded('BERTH', this.world, this.roadNetwork);
         break;
       case 'pad_garage':
         this.fleet.spawnUnit('FORKLIFT', MOBILE_CONFIG.GARAGE_SPAWN.x, MOBILE_CONFIG.GARAGE_SPAWN.y);
@@ -178,12 +182,14 @@ export class MobileSimulation {
             this.world.spawnTruckOrder(bay);
           }
         }
+        this.fleet.onPortUpgraded('CONTAINERS', this.world, this.roadNetwork);
         break;
       }
       case 'pad_rail':
         this.world.railUnlocked = true;
         this.roadNetwork.setPavedByPad('pad_rail', true);
         if (!this.world.railTrain) this.world.spawnRailTrain();
+        this.fleet.onPortUpgraded('RAIL', this.world, this.roadNetwork);
         break;
       case 'pad_berth3':
         this.world.berths[2].unlocked = true;
@@ -193,6 +199,7 @@ export class MobileSimulation {
         this.fleet.spawnUnit('YARD_TRUCK', 470, 340);
         this.fleet.spawnUnit('YARD_TRUCK', 580, 340);
         this.spawnGiantShipNow();
+        this.fleet.onPortUpgraded('BERTH', this.world, this.roadNetwork);
         break;
       default:
         break;

@@ -203,17 +203,58 @@ export class FleetManager {
     return res;
   }
 
-  findBestPickupForLetter(world, letter, preferKind = null, skipBerthId = -1) {
-    // 1) Prefer 4-bin sorting warehouse chute if stocked
-    if (world.warehouseUnlocked) {
-      const bin = world.bins[letter];
-      for (let i = bin.length - 1; i >= 0; i -= 1) {
-        if (!preferKind || bin[i].kind === preferKind) {
-          return { sourceType: 'WAREHOUSE', letter, kind: bin[i].kind, pos: rectCenter(MOBILE_CONFIG.WAREHOUSE.chutePads[letter]) };
+  onPortUpgraded(upgradeKind, world, roadNetwork) {
+    for (let i = 0; i < this.units.length; i += 1) {
+      const unit = this.units[i];
+      if (upgradeKind === 'CONTAINERS' && unit.stack.length > 0) {
+        for (let s = 0; s < unit.stack.length; s += 1) {
+          if (unit.stack[s].kind === 'CRATE') unit.stack[s].kind = 'TEU';
+        }
+      }
+
+      if (unit.state === 'TO_PICKUP' || unit.state === 'IDLE') {
+        // Immediately drop obsolete pickup intent so bot adopts new Warehouse/Road/Rail/TEU rules
+        unit.state = 'IDLE';
+        unit.task = null;
+        unit.waypoints = [];
+        unit.idleTimer = 0;
+        continue;
+      }
+
+      if (unit.state === 'TO_DELIVER' && unit.task && (upgradeKind === 'ROAD' || upgradeKind === 'RAIL')) {
+        let dest = null;
+        let isRail = false;
+        if (unit.task.destType === 'RAIL' && world.railUnlocked) {
+          dest = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.loadingPad);
+          isRail = true;
+        } else if (unit.task.destType === 'TRUCK') {
+          dest = rectCenter(MOBILE_CONFIG.TRUCK_BAYS[unit.task.destId].loadingPad);
+        } else if (unit.task.destType === 'WAREHOUSE' && world.warehouseUnlocked) {
+          dest = rectCenter(MOBILE_CONFIG.WAREHOUSE.intakePad);
+        }
+        if (dest) {
+          unit.waypoints = this.buildWaypoints(unit, dest.x, dest.y, roadNetwork, isRail);
         }
       }
     }
-    // 2) Otherwise scan unlocked berth staging pads (prefer VIP or fullest)
+  }
+
+  findWarehousePickup(world, letter, preferKind = null) {
+    if (!world.warehouseUnlocked) return null;
+    const bin = world.bins[letter];
+    for (let i = bin.length - 1; i >= 0; i -= 1) {
+      if (!preferKind || bin[i].kind === preferKind) {
+        return { sourceType: 'WAREHOUSE', letter, kind: bin[i].kind, pos: rectCenter(MOBILE_CONFIG.WAREHOUSE.chutePads[letter]) };
+      }
+    }
+    return null;
+  }
+
+  findBestPickupForLetter(world, letter, preferKind = null, skipBerthId = -1, allowBerth = true) {
+    const wh = this.findWarehousePickup(world, letter, preferKind);
+    if (wh) return wh;
+    if (!allowBerth) return null;
+
     let best = null;
     let bestScore = -1;
     for (let i = 0; i < world.berths.length; i += 1) {
@@ -230,7 +271,45 @@ export class FleetManager {
     return best;
   }
 
-  assignTask(unit, world, roadNetwork, reserved) {
+  findBerthSweepTask(unit, world, roadNetwork) {
+    if (!world.warehouseUnlocked) return false;
+    let fullestIdx = -1;
+    let fullestRatio = 0;
+    for (let i = 0; i < world.berths.length; i += 1) {
+      const b = world.berths[i];
+      if (!b.unlocked || b.staging.length === 0) continue;
+      const sample = b.staging[b.staging.length - 1];
+      const binCap = sample.kind === 'TEU'
+        ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin
+        : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
+      if (world.bins[sample.letter].length >= binCap) continue;
+      const cap = sample.kind === 'TEU' ? MOBILE_CONFIG.BERTHS[i].maxTeu : MOBILE_CONFIG.BERTHS[i].maxCrates;
+      const ratio = b.staging.length / cap;
+      if (ratio > fullestRatio) {
+        fullestRatio = ratio;
+        fullestIdx = i;
+      }
+    }
+    if (fullestIdx < 0) return false;
+
+    const b = world.berths[fullestIdx];
+    const sample = b.staging[b.staging.length - 1];
+    const p = rectCenter(MOBILE_CONFIG.BERTHS[fullestIdx].stagingPad);
+    unit.task = {
+      sourceType: 'BERTH_SWEEP',
+      berthId: fullestIdx,
+      destType: 'WAREHOUSE',
+      destId: 0,
+      letter: sample.letter,
+      kind: sample.kind,
+      qty: this.getUnitCapacity(unit, sample.kind),
+    };
+    unit.state = 'TO_PICKUP';
+    unit.waypoints = this.buildWaypoints(unit, p.x, p.y, roadNetwork, false);
+    return true;
+  }
+
+  assignTask(unit, world, roadNetwork, reserved, unitIndex = 0) {
     // Collect open exit demands (Rail first if unlocked & TEU available, then Truck Bays)
     const demands = [];
     if (world.railUnlocked && world.railTrain) {
@@ -262,67 +341,59 @@ export class FleetManager {
         }
       }
     }
-
-    // Prioritize matching exit deliveries
     demands.sort((a, b) => b.prio - a.prio || b.open - a.open);
-    for (let i = 0; i < demands.length; i += 1) {
-      const d = demands[i];
-      const pickup = this.findBestPickupForLetter(world, d.letter, d.kind);
-      if (pickup) {
-        const qty = Math.min(d.open, this.getUnitCapacity(unit, pickup.kind));
-        unit.task = {
-          sourceType: pickup.sourceType,
-          berthId: pickup.berthId,
-          destType: d.destType,
-          destId: d.destId,
-          letter: d.letter,
-          kind: pickup.kind,
-          qty,
-        };
-        unit.state = 'TO_PICKUP';
-        unit.waypoints = this.buildWaypoints(unit, pickup.pos.x, pickup.pos.y, roadNetwork, false);
-        const key = d.destType === 'RAIL' ? `rail_${d.letter}` : `bay_${d.destId}_${d.letter}`;
-        reserved.set(key, (reserved.get(key) || 0) + qty);
-        return true;
+
+    const assignFromPickup = (d, pickup) => {
+      const qty = Math.min(d.open, this.getUnitCapacity(unit, pickup.kind));
+      unit.task = {
+        sourceType: pickup.sourceType,
+        berthId: pickup.berthId,
+        destType: d.destType,
+        destId: d.destId,
+        letter: d.letter,
+        kind: pickup.kind,
+        qty,
+      };
+      unit.state = 'TO_PICKUP';
+      unit.waypoints = this.buildWaypoints(unit, pickup.pos.x, pickup.pos.y, roadNetwork, false);
+      const key = d.destType === 'RAIL' ? `rail_${d.letter}` : `bay_${d.destId}_${d.letter}`;
+      reserved.set(key, (reserved.get(key) || 0) + qty);
+      return true;
+    };
+
+    if (world.warehouseUnlocked) {
+      // Dedicated Sorter role when fleet >= 2 keeps piers feeding the 4-bin Warehouse continuously
+      if (this.units.length >= 2 && unitIndex % 3 === 0) {
+        if (this.findBerthSweepTask(unit, world, roadNetwork)) return true;
       }
+
+      // Priority 1: Pull strictly from 4-bin Warehouse chutes -> Truck/Rail
+      for (let i = 0; i < demands.length; i += 1) {
+        const d = demands[i];
+        const wh = this.findWarehousePickup(world, d.letter, d.kind);
+        if (wh) return assignFromPickup(d, wh);
+      }
+
+      // Priority 2: Stock the Warehouse from Berth staging pads (never bypass Warehouse when it has space!)
+      if (this.findBerthSweepTask(unit, world, roadNetwork)) return true;
+
+      // Priority 3: Overflow fallback only if matching Warehouse bin is completely full
+      for (let i = 0; i < demands.length; i += 1) {
+        const d = demands[i];
+        const binCap = d.kind === 'TEU' ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
+        if (world.bins[d.letter].length >= binCap) {
+          const direct = this.findBestPickupForLetter(world, d.letter, d.kind, -1, true);
+          if (direct) return assignFromPickup(d, direct);
+        }
+      }
+      return false;
     }
 
-    // Secondary task: clear berth staging pads into 4-bin warehouse so ships never stall
-    if (world.warehouseUnlocked) {
-      let fullestIdx = -1;
-      let fullestRatio = 0;
-      for (let i = 0; i < world.berths.length; i += 1) {
-        const b = world.berths[i];
-        if (!b.unlocked || b.staging.length === 0) continue;
-        const cap = b.staging[0].kind === 'TEU' ? MOBILE_CONFIG.BERTHS[i].maxTeu : MOBILE_CONFIG.BERTHS[i].maxCrates;
-        const ratio = b.staging.length / cap;
-        if (ratio > fullestRatio) {
-          fullestRatio = ratio;
-          fullestIdx = i;
-        }
-      }
-      if (fullestIdx >= 0) {
-        const b = world.berths[fullestIdx];
-        const sample = b.staging[b.staging.length - 1];
-        const binCap = sample.kind === 'TEU'
-          ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin
-          : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
-        if (world.bins[sample.letter].length < binCap) {
-          const p = rectCenter(MOBILE_CONFIG.BERTHS[fullestIdx].stagingPad);
-          unit.task = {
-            sourceType: 'BERTH_SWEEP',
-            berthId: fullestIdx,
-            destType: 'WAREHOUSE',
-            destId: 0,
-            letter: sample.letter,
-            kind: sample.kind,
-            qty: this.getUnitCapacity(unit, sample.kind),
-          };
-          unit.state = 'TO_PICKUP';
-          unit.waypoints = this.buildWaypoints(unit, p.x, p.y, roadNetwork, false);
-          return true;
-        }
-      }
+    // Act I (before Warehouse is built): haul directly from Berth -> Truck
+    for (let i = 0; i < demands.length; i += 1) {
+      const d = demands[i];
+      const pickup = this.findBestPickupForLetter(world, d.letter, d.kind, -1, true);
+      if (pickup) return assignFromPickup(d, pickup);
     }
     return false;
   }
@@ -420,7 +491,7 @@ export class FleetManager {
         unit.idleTimer -= dt;
         if (unit.idleTimer <= 0) {
           if (!reserved) reserved = this.getReservedCounts();
-          const ok = this.assignTask(unit, world, roadNetwork, reserved);
+          const ok = this.assignTask(unit, world, roadNetwork, reserved, i);
           unit.idleTimer = ok ? 0 : 0.25;
         }
         continue;

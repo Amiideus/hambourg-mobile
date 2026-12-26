@@ -83,13 +83,13 @@ export class PortWorld {
       }
     }
 
-    const starterShip = this.createShip('CRATE_SHIP', ['S', 'F', 'T', 'Z', 'S', 'F', 'T', 'Z', 'S', 'F']);
+    this.shipSpawnTimer = 18.0;
+    const starterShip = this.createShip('CRATE_SHIP', ['S', 'F', 'T', 'Z', 'S', 'T']);
     this.berths[0].ship = starterShip;
     const starterLetters = ['S', 'S', 'F', 'T'];
     for (let i = 0; i < starterLetters.length; i += 1) {
       this.berths[0].staging.push(this.createCargo(starterLetters[i], 'CRATE', false));
     }
-    this.shipQueue.push(this.createShip('CRATE_SHIP'));
   }
 
   getPad(id) {
@@ -538,11 +538,55 @@ export class PortWorld {
     return penalty;
   }
 
+  getPortCargoCount() {
+    let total = 0;
+    for (let i = 0; i < this.berths.length; i += 1) {
+      const b = this.berths[i];
+      if (!b.unlocked) continue;
+      total += b.staging.length + (b.ship ? b.ship.hold.length : 0);
+    }
+    for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
+      total += this.bins[MOBILE_CONFIG.CARGO_KEYS[i]].length;
+    }
+    return total;
+  }
+
   updateShipsAndBerths(dt, foreman, emitEvent) {
-    // Keep offshore ship queue topped up
+    const sCfg = MOBILE_CONFIG.SHIPS;
+    const giantUnlocked = this.berths[2].unlocked && this.containerized;
+    const isAct2 = !this.containerized && (this.berths[1].unlocked || this.warehouseUnlocked);
+    const maxQueue = giantUnlocked
+      ? sCfg.MAX_QUEUE_ACT4
+      : this.containerized
+        ? sCfg.MAX_QUEUE_ACT3
+        : isAct2
+          ? sCfg.MAX_QUEUE_ACT2
+          : sCfg.MAX_QUEUE_ACT1;
+    const spawnInterval = giantUnlocked
+      ? sCfg.SPAWN_INTERVAL_ACT4
+      : this.containerized
+        ? sCfg.SPAWN_INTERVAL_ACT3
+        : isAct2
+          ? sCfg.SPAWN_INTERVAL_ACT2
+          : sCfg.SPAWN_INTERVAL_ACT1;
+    const dockRespawnDelay = giantUnlocked
+      ? sCfg.DOCK_RESPAWN_ACT4
+      : sCfg.DOCK_RESPAWN_SEC;
+
+    let unlockedBerths = 0;
+    let anyEmptyBerth = false;
+    for (let i = 0; i < this.berths.length; i += 1) {
+      if (this.berths[i].unlocked) {
+        unlockedBerths += 1;
+        if (!this.berths[i].ship) anyEmptyBerth = true;
+      }
+    }
+    const cargoCapForThrottle = (this.containerized ? 26 : 16) * Math.max(1, unlockedBerths);
+    const throttled = !giantUnlocked && !anyEmptyBerth && this.getPortCargoCount() >= cargoCapForThrottle;
+
+    // Keep offshore ship queue calmly paced to match truck throughput
     this.shipSpawnTimer -= dt;
-    if (this.shipSpawnTimer <= 0 && this.shipQueue.length < MOBILE_CONFIG.SHIPS.MAX_OFFSHORE_QUEUE) {
-      const giantUnlocked = this.berths[2].unlocked && this.containerized;
+    if (!throttled && this.shipSpawnTimer <= 0 && this.shipQueue.length < maxQueue) {
       let shipType = 'CRATE_SHIP';
       if (giantUnlocked) {
         shipType = 'GIANT_SHIP';
@@ -550,9 +594,7 @@ export class PortWorld {
         shipType = 'FEEDER_SHIP';
       }
       this.shipQueue.push(this.createShip(shipType));
-      this.shipSpawnTimer = giantUnlocked
-        ? MOBILE_CONFIG.SHIPS.MIN_SPAWN_INTERVAL
-        : Math.max(MOBILE_CONFIG.SHIPS.MIN_SPAWN_INTERVAL, MOBILE_CONFIG.SHIPS.INITIAL_SPAWN_INTERVAL * 0.7);
+      this.shipSpawnTimer = spawnInterval;
     }
 
     let demurrageDrain = 0;
@@ -583,7 +625,7 @@ export class PortWorld {
         if (ship.type === 'GIANT_SHIP') this.stats.giantShipsServed += 1;
         emitEvent({ type: 'ship_departed', berthId: i, shipName: ship.name, shipType: ship.type });
         berth.ship = null;
-        berth.dockDelay = MOBILE_CONFIG.SHIPS.DOCK_RESPAWN_SEC;
+        berth.dockDelay = dockRespawnDelay;
         continue;
       }
 
