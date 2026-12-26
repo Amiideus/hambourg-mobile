@@ -77,6 +77,8 @@ export class SoundFX {
           const f = 320 * Math.pow(1.075, step);
           this.playTone(f, 0.085, 'triangle', 0.07, f * 1.18);
         }
+      } else if (e.type === 'item_loaded') {
+        this.playTone(620, 0.08, 'triangle', 0.06, 860, 0);
       } else if (e.type === 'deliver' || e.type === 'warehouse_deposit') {
         this.playTone(190, 0.075, 'sine', 0.055, 110);
       } else if (e.type === 'cash_pickup' || e.type === 'autobank_sweep') {

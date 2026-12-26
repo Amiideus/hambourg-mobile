@@ -28,7 +28,6 @@
       <div id="hud-cash-pill" class="hud-pill hud-cash">
         <div class="cash-row">
           <span id="hud-cash-value">$45</span>
-          <span id="hud-cash-rate">+$0/m</span>
         </div>
         <div id="hud-act-badge">ACT I · DOCKWORKER</div>
       </div>
@@ -72,10 +71,16 @@
         <span id="hud-stack-count">0/4</span>
       </div>
 
-      <button id="btn-drop-stack" class="drop-btn hidden" type="button">
-        <span class="drop-icon" aria-hidden="true">↓</span>
-        <span>Drop Stack</span>
-      </button>
+      <div class="bottom-actions">
+        <button id="btn-launch-truck" class="launch-btn hidden" type="button">
+          <span class="drop-icon" aria-hidden="true">➜</span>
+          <span id="btn-launch-label">Launch Truck</span>
+        </button>
+        <button id="btn-drop-stack" class="drop-btn hidden" type="button">
+          <span class="drop-icon" aria-hidden="true">↓</span>
+          <span>Drop Stack</span>
+        </button>
+      </div>
     </footer>
 
     <!-- Bankruptcy Modal -->

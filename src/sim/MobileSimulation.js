@@ -190,8 +190,8 @@ export class MobileSimulation {
         this.world.berths[2].hasWinch = true;
         this.world.berths[2].hasGantry = true;
         // Bonus Mega-Port Yard Trucks so Act IV handles 3 Giant Ships immediately
-        this.fleet.spawnUnit('YARD_TRUCK', 620, 440);
-        this.fleet.spawnUnit('YARD_TRUCK', 740, 440);
+        this.fleet.spawnUnit('YARD_TRUCK', 470, 340);
+        this.fleet.spawnUnit('YARD_TRUCK', 580, 340);
         this.spawnGiantShipNow();
         break;
       default:
@@ -279,7 +279,8 @@ export class MobileSimulation {
         if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
           const item = f.popMatching((c) => this.world.canOrderAccept(bay.order, c));
           if (item) {
-            this.world.deliverToTruckBay(bay, item, (e) => this.emitEvent(e));
+            const reward = this.world.deliverToTruckBay(bay, item, (e) => this.emitEvent(e));
+            if (reward > 0) this.recordCashGain(reward);
             this.recordUnitDelivered(1);
             f.transferCooldown = MOBILE_CONFIG.FOREMAN.deliverInterval;
             this.emitEvent({ type: 'deliver', letter: item.letter, kind: item.kind, x: pad.x + pad.w * 0.5, y: pad.y + pad.h * 0.5 });
@@ -295,7 +296,8 @@ export class MobileSimulation {
       if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
         const item = f.popMatching((c) => c.kind === 'TEU' && this.world.canOrderAccept(this.world.railTrain, c));
         if (item) {
-          this.world.deliverToRail(item, (e) => this.emitEvent(e));
+          const reward = this.world.deliverToRail(item, (e) => this.emitEvent(e));
+          if (reward > 0) this.recordCashGain(reward);
           this.recordUnitDelivered(1);
           f.transferCooldown = MOBILE_CONFIG.FOREMAN.deliverInterval;
           this.emitEvent({ type: 'deliver', letter: item.letter, kind: item.kind, x: pad.x + pad.w * 0.5, y: pad.y + pad.h * 0.5 });
@@ -362,6 +364,65 @@ export class MobileSimulation {
     }
   }
 
+  getNearestLaunchableBay() {
+    const f = this.foreman;
+    let best = null;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < this.world.truckBays.length; i += 1) {
+      const bay = this.world.truckBays[i];
+      if (!bay.unlocked || !bay.order) continue;
+      const lp = MOBILE_CONFIG.TRUCK_BAYS[i].loadingPad;
+      const tr = MOBILE_CONFIG.TRUCK_BAYS[i].truckRect;
+      if (rectContains(lp, f.x, f.y, 58) || rectContains(tr, f.x, f.y, 52)) {
+        const d = Math.hypot(lp.x + lp.w * 0.5 - f.x, lp.y + lp.h * 0.5 - f.y);
+        if (d < bestDist) {
+          bestDist = d;
+          const prev = this.world.getEarlyLaunchPreview(bay.order);
+          best = {
+            type: 'TRUCK',
+            id: bay.id,
+            label: `Bay ${bay.id + 1}`,
+            filled: prev.filled,
+            total: prev.total,
+            earlyBonus: prev.earlyBonus,
+            fullBonus: prev.fullBonus,
+          };
+        }
+      }
+    }
+
+    if (this.world.railUnlocked && this.world.railTrain) {
+      const rp = MOBILE_CONFIG.RAIL_TERMINAL.loadingPad;
+      if (rectContains(rp, f.x, f.y, 60)) {
+        const prev = this.world.getEarlyLaunchPreview(this.world.railTrain);
+        best = {
+          type: 'RAIL',
+          id: 0,
+          label: 'Train',
+          filled: prev.filled,
+          total: prev.total,
+          earlyBonus: prev.earlyBonus,
+          fullBonus: prev.fullBonus,
+        };
+      }
+    }
+    return best;
+  }
+
+  launchNearestBayEarly() {
+    const target = this.getNearestLaunchableBay();
+    if (!target) return null;
+    const emit = (e) => this.emitEvent(e);
+    const res = target.type === 'RAIL'
+      ? this.world.launchRailTrainEarly(emit)
+      : this.world.launchTruckBayEarly(target.id, emit);
+    if (res.ok && res.payout > 0) {
+      this.recordCashGain(res.payout);
+    }
+    return res;
+  }
+
   dropForemanStack() {
     const dropped = this.foreman.dropAllToReturnPad(this.world);
     if (dropped > 0) {
@@ -415,8 +476,8 @@ export class MobileSimulation {
       if (pad && pad.level === 0) this.applyPadUnlock(pad);
     }
     this.cash = 380;
-    this.foreman.x = 300;
-    this.foreman.y = 740;
+    this.foreman.x = 240;
+    this.foreman.y = 580;
     for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
       const L = MOBILE_CONFIG.CARGO_KEYS[i];
       for (let k = 0; k < 5; k += 1) this.world.bins[L].push(this.world.createCargo(L, 'CRATE', k === 0 && L === 'S'));
@@ -429,8 +490,8 @@ export class MobileSimulation {
     this.reset(4040);
     this.unlockAllPads();
     this.cash = 2500;
-    this.foreman.x = 460;
-    this.foreman.y = 740;
+    this.foreman.x = 380;
+    this.foreman.y = 560;
     // Fill 3 berths with Giant Ships + healthy starting TEU buffer
     this.world.berths.forEach((b, i) => {
       b.unlocked = true;
@@ -487,7 +548,9 @@ export class MobileSimulation {
     }
 
     this.fleet.update(dt, this.world, this.roadNetwork, (e) => {
-      if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
+      if (e.type === 'item_loaded' && e.amount > 0) {
+        this.recordCashGain(e.amount);
+      } else if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
         this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
       }
       this.emitEvent(e);
@@ -519,7 +582,7 @@ export class MobileSimulation {
 
   toJSON() {
     return {
-      version: 1,
+      version: 2,
       seed: this.seed,
       time: this.time,
       cash: this.cash,

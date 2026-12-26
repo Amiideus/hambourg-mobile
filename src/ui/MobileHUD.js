@@ -21,12 +21,13 @@ export class MobileHUD {
     this.lastStackSig = '';
 
     this.elCash = document.getElementById('hud-cash-value');
-    this.elRate = document.getElementById('hud-cash-rate');
     this.elAct = document.getElementById('hud-act-badge');
     this.elAlerts = document.getElementById('hud-alerts');
     this.elStackPill = document.getElementById('hud-stack-pill');
     this.elStackPips = document.getElementById('hud-stack-pips');
     this.elStackCount = document.getElementById('hud-stack-count');
+    this.btnLaunch = document.getElementById('btn-launch-truck');
+    this.elLaunchLabel = document.getElementById('btn-launch-label');
     this.btnDrop = document.getElementById('btn-drop-stack');
     this.btnOverview = document.getElementById('btn-overview');
     this.btnSound = document.getElementById('btn-sound');
@@ -66,6 +67,11 @@ export class MobileHUD {
 
     this.btnCloseMenu.addEventListener('click', () => this.toggleMenu(false));
     this.sheetBackdrop.addEventListener('click', () => this.toggleMenu(false));
+
+    this.btnLaunch.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.cb.onLaunchTruck();
+    });
 
     this.btnDrop.addEventListener('click', () => {
       this.sfx.unlock();
@@ -111,7 +117,7 @@ export class MobileHUD {
     });
     document.getElementById('btn-dev-giant').addEventListener('click', () => {
       this.sim.spawnGiantShipNow();
-      this.camera.focusOn(500, 220, 2.2);
+      this.camera.focusOn(386, 170, 2.2);
       this.toggleMenu(false);
     });
     document.getElementById('btn-new-game').addEventListener('click', () => {
@@ -171,12 +177,22 @@ export class MobileHUD {
     const cashInt = Math.round(this.sim.cash);
     this.elCash.textContent = cashInt < 0 ? `-$${Math.abs(cashInt)}` : `$${cashInt.toLocaleString('en-US')}`;
     this.elCash.classList.toggle('negative', cashInt < 0);
-    this.elRate.textContent = `+$${Math.round(this.sim.metrics.netCashPerMin)}/m`;
     this.elAct.textContent = ACT_LABELS[this.sim.act] || ACT_LABELS[1];
 
     // Overview button sync
     this.btnOverview.classList.toggle('active', this.camera.overviewMode);
     this.btnOverview.setAttribute('aria-pressed', String(this.camera.overviewMode));
+
+    // Contextual Early Launch Truck / Train button
+    const launchTarget = this.sim.getNearestLaunchableBay();
+    this.btnLaunch.classList.toggle('hidden', !launchTarget);
+    if (launchTarget) {
+      if (launchTarget.filled > 0) {
+        this.elLaunchLabel.textContent = `Launch ${launchTarget.label} (+$${launchTarget.earlyBonus})`;
+      } else {
+        this.elLaunchLabel.textContent = `Cycle ${launchTarget.label} ($0)`;
+      }
+    }
 
     // Foreman carried stack + Drop Stack contextual thumb pill
     const f = this.sim.foreman;

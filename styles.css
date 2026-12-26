@@ -284,6 +284,38 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
+.bottom-actions {
+  margin-left: auto;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.launch-btn {
+  pointer-events: auto;
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(180deg, #FF9F1C 0%, #D97706 100%);
+  color: #14213D;
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.launch-btn:active {
+  transform: scale(0.95);
+}
+
 .drop-btn {
   pointer-events: auto;
   min-height: 46px;

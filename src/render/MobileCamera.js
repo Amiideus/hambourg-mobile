@@ -51,13 +51,13 @@ export class MobileCamera {
 
   getTargetZoom(act) {
     if (this.overviewMode) {
-      return Math.min(this.viewW / (MOBILE_CONFIG.WORLD_WIDTH + 40), this.viewH / (MOBILE_CONFIG.WORLD_HEIGHT + 60));
+      return Math.min(this.viewW / (MOBILE_CONFIG.WORLD_WIDTH + 30), this.viewH / (MOBILE_CONFIG.WORLD_HEIGHT + 40));
     }
-    const baseVisibleWidth = act === 1 ? 600 : act === 2 ? 680 : act === 3 ? 760 : 820;
-    const baseVisibleHeight = act === 1 ? 1180 : act === 2 ? 1280 : 1380;
+    const baseVisibleWidth = act === 1 ? 370 : act === 2 ? 420 : act === 3 ? 470 : 520;
+    const baseVisibleHeight = act === 1 ? 760 : act === 2 ? 840 : act === 3 ? 920 : 980;
     const zoomByWidth = this.viewW / (baseVisibleWidth / this.pinchZoomFactor);
     const zoomByHeight = this.viewH / (baseVisibleHeight / this.pinchZoomFactor);
-    return Math.max(0.32, Math.min(1.35, Math.min(zoomByWidth, zoomByHeight)));
+    return Math.max(0.42, Math.min(1.5, Math.min(zoomByWidth, zoomByHeight)));
   }
 
   update(dt, sim, joystickActive = false) {

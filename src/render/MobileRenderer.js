@@ -45,16 +45,26 @@ export class MobileRenderer {
         const ret = rectCenter(MOBILE_CONFIG.BERTHS[0].stagingPad);
         this.spawnArc(e.x, e.y - 12, ret.x, ret.y, 'S', 'CRATE', 0.28);
         this.spawnPopup(e.x, e.y - 34, `Returned ×${e.count}`, '#F4F1DE');
+      } else if (e.type === 'item_loaded') {
+        this.spawnPopup(e.x, e.y - 26, `+$${Math.round(e.amount)}`, '#6EE7B7', 0.98);
       } else if (e.type === 'cash_pickup') {
         this.spawnPopup(e.x, e.y - 30, `+$${Math.round(e.amount)}`, '#6EE7B7');
       } else if (e.type === 'autobank_sweep') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 46, `AUTO +$${Math.round(e.amount)}`, '#6EE7B7');
       } else if (e.type === 'truck_dispatched') {
         const pad = MOBILE_CONFIG.TRUCK_BAYS[e.bayId] && MOBILE_CONFIG.TRUCK_BAYS[e.bayId].cashPad;
-        if (pad) this.spawnPopup(pad.x + pad.w * 0.5, pad.y - 8, `+$${Math.round(e.amount)}`, '#F4D35E');
+        if (pad) {
+          const text = e.early
+            ? (e.amount > 0 ? `EARLY +$${Math.round(e.amount)}` : 'CYCLED')
+            : `FULL +$${Math.round(e.amount)}!`;
+          this.spawnPopup(pad.x + pad.w * 0.5, pad.y - 10, text, e.early ? '#FF9F1C' : '#F4D35E', e.early ? 1.0 : 1.15);
+        }
       } else if (e.type === 'train_dispatched') {
         const pad = MOBILE_CONFIG.RAIL_TERMINAL.cashPad;
-        this.spawnPopup(pad.x + pad.w * 0.5, pad.y - 18, `TRAIN +$${Math.round(e.amount)}`, '#F4D35E', 1.25);
+        const text = e.early
+          ? (e.amount > 0 ? `EARLY +$${Math.round(e.amount)}` : 'TRAIN CYCLED')
+          : `FULL TRAIN +$${Math.round(e.amount)}!`;
+        this.spawnPopup(pad.x + pad.w * 0.5, pad.y - 18, text, e.early ? '#FF9F1C' : '#F4D35E', 1.2);
       } else if (e.type === 'vip_delivered') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 54, `VIP +$${e.bonus}`, '#F4D35E', 1.2);
       } else if (e.type === 'vip_missed') {
@@ -250,9 +260,9 @@ export class MobileRenderer {
       ctx.fillStyle = 'rgba(72, 58, 46, 0.28)';
       ctx.fillRect(mainRoad.x, mainRoad.y, mainRoad.w, mainRoad.h);
       ctx.save();
-      ctx.translate(mainRoad.x + mainRoad.w * 0.5, 760);
+      ctx.translate(mainRoad.x + mainRoad.w * 0.5, 720);
       ctx.rotate(-Math.PI * 0.5);
-      ctx.fillStyle = 'rgba(244, 241, 222, 0.42)';
+      ctx.fillStyle = 'rgba(244, 241, 222, 0.48)';
       ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('MUD · 30% VEHICLE SPEED', 0, 4);
@@ -656,32 +666,32 @@ export class MobileRenderer {
       // Required cargo slots inside loading pad
       if (bay.order) {
         const slots = bay.order.slots;
-        const sw = slots.length <= 2 ? 40 : 28;
-        const gap = slots.length <= 2 ? 12 : 4;
+        const sw = slots.length <= 2 ? 46 : 31;
+        const gap = slots.length <= 2 ? 14 : 4;
         const totalW = slots.length * sw + (slots.length - 1) * gap;
         const startX = lp.x + (lp.w - totalW) * 0.5;
-        const sy = lp.y + (lp.h - 28) * 0.5;
+        const sy = lp.y + (lp.h - 32) * 0.5;
         for (let s = 0; s < slots.length; s += 1) {
           const sl = slots[s];
           const ct = MOBILE_CONFIG.CARGO_TYPES[sl.letter];
           const sx = startX + s * (sw + gap);
           if (sl.filled) {
-            this.drawCargoUnit(ctx, sx, sy, 26, sl.letter, bay.order.kind, false);
+            this.drawCargoUnit(ctx, sx, sy, 30, sl.letter, bay.order.kind, false);
           } else {
-            ctx.fillStyle = 'rgba(255,255,255,0.06)';
-            drawRoundedRect(ctx, sx, sy, sw, 26, 4);
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            drawRoundedRect(ctx, sx, sy, sw, 30, 5);
             ctx.fill();
             ctx.save();
             ctx.setLineDash([4, 3]);
             ctx.strokeStyle = ct.bg;
-            ctx.lineWidth = 2;
+            ctx.lineWidth = 2.2;
             ctx.stroke();
             ctx.restore();
             ctx.fillStyle = ct.bg;
-            ctx.font = '800 13px "JetBrains Mono", monospace';
+            ctx.font = '800 15px "JetBrains Mono", monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(sl.letter, sx + sw * 0.5, sy + 13.5);
+            ctx.fillText(sl.letter, sx + sw * 0.5, sy + 15.5);
           }
         }
       }
@@ -698,8 +708,8 @@ export class MobileRenderer {
       drawRoundedRect(ctx, tr.x + 26, tr.y + slideY + tr.h - 26, tr.w - 52, 24, 6);
       ctx.fill();
       if (!bay.order) {
-        ctx.fillStyle = 'rgba(244,241,222,0.8)';
-        ctx.font = '700 10px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(244,241,222,0.85)';
+        ctx.font = '700 11px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('NEXT TRUCK...', tr.x + tr.w * 0.5, tr.y + 30);
@@ -717,20 +727,20 @@ export class MobileRenderer {
     // Sleepers & twin steel rails
     ctx.fillStyle = '#3F2E21';
     for (let y = tr.y + 12; y < tr.y + tr.h; y += 22) {
-      ctx.fillRect(tr.x + 18, y, tr.w - 36, 6);
+      ctx.fillRect(tr.x + 14, y, tr.w - 28, 6);
     }
     ctx.fillStyle = sim.world.railUnlocked ? '#CBD5E1' : '#64748B';
-    ctx.fillRect(tr.x + 32, tr.y, 5, tr.h);
-    ctx.fillRect(tr.x + tr.w - 37, tr.y, 5, tr.h);
+    ctx.fillRect(tr.x + 26, tr.y, 5, tr.h);
+    ctx.fillRect(tr.x + tr.w - 31, tr.y, 5, tr.h);
 
     if (!sim.world.railUnlocked) {
       ctx.save();
-      ctx.translate(tr.x + tr.w * 0.5, tr.y + 280);
+      ctx.translate(tr.x + tr.w * 0.5, tr.y + tr.h * 0.5);
       ctx.rotate(-Math.PI * 0.5);
       ctx.fillStyle = 'rgba(244,241,222,0.55)';
-      ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
+      ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('FREIGHT RAIL TERMINAL (ACT IV)', 0, 5);
+      ctx.fillText('FREIGHT RAIL (ACT IV)', 0, 5);
       ctx.restore();
       return;
     }
@@ -751,12 +761,12 @@ export class MobileRenderer {
     ctx.strokeStyle = '#6EE7B7';
     ctx.stroke();
     ctx.fillStyle = '#D1FAE5';
-    ctx.font = '800 12px "JetBrains Mono", monospace';
+    ctx.font = '800 11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('TRAIN $$$', cp.x + cp.w * 0.5, cp.y + cp.h * 0.5);
 
-    // Active freight train wagons & demand summary
+    // Active freight train wagons & demand summary (compact vertical layout)
     if (sim.world.railTrain) {
       const train = sim.world.railTrain;
       const counts = { S: 0, F: 0, T: 0, Z: 0 };
@@ -768,16 +778,16 @@ export class MobileRenderer {
 
       // Locomotive
       ctx.fillStyle = '#D97706';
-      drawRoundedRect(ctx, tr.x + 22, 610, tr.w - 44, 86, 10);
+      drawRoundedRect(ctx, tr.x + 16, 404, tr.w - 32, 68, 10);
       ctx.fill();
       ctx.fillStyle = '#14213D';
-      ctx.fillRect(tr.x + 34, 628, tr.w - 68, 22);
+      ctx.fillRect(tr.x + 26, 420, tr.w - 52, 18);
 
-      // 4 long cargo wagons
+      // 4 cargo wagons
       for (let wIdx = 0; wIdx < 4; wIdx += 1) {
-        const wy = 708 + wIdx * 116;
+        const wy = 486 + wIdx * 102;
         ctx.fillStyle = '#1E293B';
-        drawRoundedRect(ctx, tr.x + 24, wy, tr.w - 48, 104, 6);
+        drawRoundedRect(ctx, tr.x + 18, wy, tr.w - 36, 92, 6);
         ctx.fill();
         ctx.strokeStyle = '#94A3B8';
         ctx.lineWidth = 2;
@@ -785,23 +795,23 @@ export class MobileRenderer {
         const L = MOBILE_CONFIG.CARGO_KEYS[wIdx];
         const ct = MOBILE_CONFIG.CARGO_TYPES[L];
         ctx.fillStyle = ct.bg;
-        drawRoundedRect(ctx, tr.x + 34, wy + 18, tr.w - 68, 68, 5);
+        drawRoundedRect(ctx, tr.x + 26, wy + 14, tr.w - 52, 64, 5);
         ctx.fill();
         ctx.fillStyle = ct.fg;
-        ctx.font = '800 18px "JetBrains Mono", monospace';
+        ctx.font = '800 17px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`${L}:${counts[L]}`, tr.x + tr.w * 0.5, wy + 52);
+        ctx.fillText(`${L}:${counts[L]}`, tr.x + tr.w * 0.5, wy + 46);
       }
 
       // Progress pill on loading pad
       ctx.fillStyle = '#F4D35E';
-      ctx.font = '800 11px "JetBrains Mono", monospace';
+      ctx.font = '800 13px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.fillText(`${filled}/${train.slots.length}`, lp.x + lp.w * 0.5, lp.y + lp.h * 0.5);
       ctx.fillStyle = '#F4F1DE';
-      ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText('TEU', lp.x + lp.w * 0.5, lp.y + lp.h * 0.5 + 15);
+      ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('TEU', lp.x + lp.w * 0.5, lp.y + lp.h * 0.5 + 16);
     }
   }
 
@@ -825,31 +835,31 @@ export class MobileRenderer {
       ctx.fill();
 
       ctx.strokeStyle = canAfford ? `rgba(46, 196, 182, ${pulse})` : 'rgba(244, 241, 222, 0.35)';
-      ctx.lineWidth = canAfford ? 3 : 1.8;
+      ctx.lineWidth = canAfford ? 3 : 2;
       ctx.stroke();
 
       // Paid progress bar
       if (progress > 0) {
         ctx.fillStyle = '#2EC4B6';
-        drawRoundedRect(ctx, pad.x + 5, pad.y + pad.h - 10, (pad.w - 10) * progress, 5, 3);
+        drawRoundedRect(ctx, pad.x + 6, pad.y + pad.h - 11, (pad.w - 12) * progress, 6, 3);
         ctx.fill();
       } else if (pad.dwell > 0) {
         const dp = Math.min(1, pad.dwell / MOBILE_CONFIG.FOREMAN.padDwellDelay);
         ctx.fillStyle = '#F4D35E';
-        drawRoundedRect(ctx, pad.x + 5, pad.y + pad.h - 10, (pad.w - 10) * dp, 5, 3);
+        drawRoundedRect(ctx, pad.x + 6, pad.y + pad.h - 11, (pad.w - 12) * dp, 6, 3);
         ctx.fill();
       }
 
       const title = pad.maxLevel > 1 ? `${pad.label} ${pad.level + 1}` : pad.label;
       ctx.fillStyle = '#F4F1DE';
-      ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+      ctx.font = '700 11.5px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(title, pad.x + pad.w * 0.5, pad.y + 20);
 
       ctx.fillStyle = canAfford ? '#6EE7B7' : '#F4D35E';
-      ctx.font = '800 13px "JetBrains Mono", monospace';
-      ctx.fillText(`$${remaining}`, pad.x + pad.w * 0.5, pad.y + 39);
+      ctx.font = '800 15px "JetBrains Mono", monospace';
+      ctx.fillText(`$${remaining}`, pad.x + pad.w * 0.5, pad.y + 40);
       ctx.restore();
     }
   }

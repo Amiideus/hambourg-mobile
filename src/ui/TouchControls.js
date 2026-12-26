@@ -2,11 +2,12 @@
  * Floating one-thumb virtual joystick + 2-finger pinch-zoom + desktop WASD/Arrow fallback.
  */
 export class TouchControls {
-  constructor(canvas, camera, { onInteract, onDropStack, onToggleMenu } = {}) {
+  constructor(canvas, camera, { onInteract, onDropStack, onLaunchTruck, onToggleMenu } = {}) {
     this.canvas = canvas;
     this.camera = camera;
     this.onInteract = onInteract || (() => {});
     this.onDropStack = onDropStack || (() => {});
+    this.onLaunchTruck = onLaunchTruck || (() => {});
     this.onToggleMenu = onToggleMenu || (() => {});
 
     this.maxRadius = 54;
@@ -123,6 +124,8 @@ export class TouchControls {
       }
       if (e.code === 'KeyG' || e.code === 'Space') {
         this.onDropStack();
+      } else if (e.code === 'KeyL') {
+        this.onLaunchTruck();
       } else if (e.code === 'F9') {
         e.preventDefault();
         this.onToggleMenu();

@@ -96,7 +96,7 @@ export class RoadNetwork {
     const cands = [];
     if (west && west.paved) cands.push(west);
     if (east && east.paved) cands.push(east);
-    if (spur && spur.paved && fromX > 600) cands.push(spur);
+    if (spur && spur.paved && fromX > 500) cands.push(spur);
     if (cands.length === 0) return null;
     if (cands.length === 1) return cands[0].x + cands[0].w * 0.5;
     let best = cands[0];
@@ -168,14 +168,14 @@ export class FleetManager {
 
   buildWaypoints(unit, tx, ty, roadNetwork, targetIsRail = false) {
     const pts = [];
-    if (unit.kind !== 'PORTER' && Math.abs(ty - unit.y) > 140) {
+    if (unit.kind !== 'PORTER' && Math.abs(ty - unit.y) > 110) {
       const laneX = roadNetwork.chooseBestNorthSouthLaneX(unit.x, targetIsRail);
       if (laneX !== null) {
-        const northY = 430;
-        const southY = 1126;
+        const northY = 340;
+        const southY = 878;
         const goingSouth = ty > unit.y;
-        const entryY = unit.y < 600 ? northY : unit.y > 1000 ? southY : unit.y;
-        const exitY = ty > 1000 ? southY : ty < 560 ? northY : ty;
+        const entryY = unit.y < 460 ? northY : unit.y > 780 ? southY : unit.y;
+        const exitY = ty > 780 ? southY : ty < 430 ? northY : ty;
         pts.push({ x: laneX, y: entryY });
         if (Math.abs(exitY - entryY) > 40) {
           pts.push({ x: laneX, y: exitY });
@@ -387,9 +387,9 @@ export class FleetManager {
         const item = unit.stack[i];
         let delivered = false;
         if (t.destType === 'RAIL') {
-          delivered = world.deliverToRail(item, emitEvent);
+          delivered = world.deliverToRail(item, emitEvent) > 0;
         } else if (t.destType === 'TRUCK') {
-          delivered = world.deliverToTruckBay(world.truckBays[t.destId], item, emitEvent);
+          delivered = world.deliverToTruckBay(world.truckBays[t.destId], item, emitEvent) > 0;
         } else if (t.destType === 'WAREHOUSE') {
           delivered = world.depositIntoWarehouse(item);
         }

@@ -6,7 +6,7 @@ import { SoundFX } from './ui/SoundFX.js';
 import { TouchControls } from './ui/TouchControls.js';
 import { MobileHUD } from './ui/MobileHUD.js';
 
-const SAVE_KEY = 'hambourg_mobile_save_v1';
+const SAVE_KEY = 'hambourg_mobile_save_v2';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -23,12 +23,12 @@ let autosaveTimer = 0;
 let fpsSmoothed = 60;
 let tickMsSmoothed = 0;
 
-// Restore saved port if present
+// Restore saved port if present (v2 compact world)
 try {
   const raw = window.localStorage.getItem(SAVE_KEY);
   if (raw) {
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.version === 1) {
+    if (parsed && parsed.version === 2) {
       sim.loadFromJSON(parsed);
     }
   }
@@ -55,6 +55,10 @@ function resizeCanvas() {
 }
 
 const hud = new MobileHUD(sim, camera, sfx, {
+  onLaunchTruck: () => {
+    sim.launchNearestBayEarly();
+    hud.forceRefresh();
+  },
   onDropStack: () => {
     sim.dropForemanStack();
     hud.forceRefresh();
@@ -93,6 +97,10 @@ const hud = new MobileHUD(sim, camera, sfx, {
 
 const controls = new TouchControls(canvas, camera, {
   onInteract: () => sfx.unlock(),
+  onLaunchTruck: () => {
+    sim.launchNearestBayEarly();
+    hud.forceRefresh();
+  },
   onDropStack: () => {
     sim.dropForemanStack();
     hud.forceRefresh();

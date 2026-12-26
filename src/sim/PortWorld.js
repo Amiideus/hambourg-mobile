@@ -254,10 +254,26 @@ export class PortWorld {
     return false;
   }
 
+  getEarlyLaunchPreview(order) {
+    if (!order) return { filled: 0, total: 0, earlyBonus: 0, fullBonus: 0 };
+    const total = order.slots.length;
+    let filled = 0;
+    for (let i = 0; i < total; i += 1) {
+      if (order.slots[i].filled) filled += 1;
+    }
+    if (filled >= total && total > 0) {
+      return { filled, total, earlyBonus: order.bonus, fullBonus: order.bonus };
+    }
+    const earlyBonus = total > 0
+      ? Math.round(order.bonus * MOBILE_CONFIG.PAYOUTS.EARLY_LAUNCH_BONUS_FACTOR * (filled / total))
+      : 0;
+    return { filled, total, earlyBonus, fullBonus: order.bonus };
+  }
+
   deliverToTruckBay(bay, item, emitEvent) {
     const order = bay.order;
-    if (!order || !this.canOrderAccept(order, item)) return false;
-    if (order.kind === 'TEU' && item.kind !== 'TEU') return false;
+    if (!order || !this.canOrderAccept(order, item)) return 0;
+    if (order.kind === 'TEU' && item.kind !== 'TEU') return 0;
     let filledCount = 0;
     if (order.kind === 'CRATE' && item.kind === 'TEU') {
       // A TEU satisfies every remaining slot of that letter on a small truck
@@ -276,7 +292,18 @@ export class PortWorld {
         }
       }
     }
-    if (filledCount === 0) return false;
+    if (filledCount === 0) return 0;
+
+    const loadCenter = rectCenter(MOBILE_CONFIG.TRUCK_BAYS[bay.id].loadingPad);
+    const instantReward = filledCount * order.perUnit;
+    emitEvent({
+      type: 'item_loaded',
+      amount: instantReward,
+      bayId: bay.id,
+      letter: item.letter,
+      x: loadCenter.x,
+      y: loadCenter.y,
+    });
 
     if (item.vip) {
       this.stats.vipDelivered += 1;
@@ -288,24 +315,24 @@ export class PortWorld {
 
     const done = order.slots.every((s) => s.filled);
     if (done) {
-      const total = order.slots.length * order.perUnit + order.bonus;
+      const bonus = order.bonus;
       const padCfg = MOBILE_CONFIG.TRUCK_BAYS[bay.id].cashPad;
       const c = rectCenter(padCfg);
-      this.spawnCash(c.x, c.y, total, `bay_${bay.id}`);
+      this.spawnCash(c.x, c.y, bonus, `bay_${bay.id}`);
       this.stats.trucksDispatched += 1;
       bay.order = null;
       bay.respawnTimer = order.isSemi
         ? MOBILE_CONFIG.PAYOUTS.SEMI_TRUCK.respawnSec
         : MOBILE_CONFIG.PAYOUTS.PICKUP_TRUCK.respawnSec;
-      emitEvent({ type: 'truck_dispatched', bayId: bay.id, amount: total });
+      emitEvent({ type: 'truck_dispatched', bayId: bay.id, amount: bonus, early: false });
     }
-    return true;
+    return instantReward;
   }
 
   deliverToRail(item, emitEvent) {
     const train = this.railTrain;
-    if (!train || !this.canOrderAccept(train, item)) return false;
-    if (item.kind !== 'TEU') return false;
+    if (!train || !this.canOrderAccept(train, item)) return 0;
+    if (item.kind !== 'TEU') return 0;
     let filled = false;
     for (let i = 0; i < train.slots.length; i += 1) {
       if (!train.slots[i].filled && train.slots[i].letter === item.letter) {
@@ -314,7 +341,17 @@ export class PortWorld {
         break;
       }
     }
-    if (!filled) return false;
+    if (!filled) return 0;
+
+    const loadCenter = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.loadingPad);
+    const instantReward = train.perUnit;
+    emitEvent({
+      type: 'item_loaded',
+      amount: instantReward,
+      letter: item.letter,
+      x: loadCenter.x,
+      y: loadCenter.y,
+    });
 
     if (item.vip) {
       this.stats.vipDelivered += 1;
@@ -324,15 +361,39 @@ export class PortWorld {
     }
 
     if (train.slots.every((s) => s.filled)) {
-      const total = train.slots.length * train.perUnit + train.bonus;
+      const bonus = train.bonus;
       const c = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.cashPad);
-      this.spawnCash(c.x, c.y, total, 'rail');
+      this.spawnCash(c.x, c.y, bonus, 'rail');
       this.stats.trainsDispatched += 1;
       this.railTrain = null;
       this.railRespawnTimer = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN.respawnSec;
-      emitEvent({ type: 'train_dispatched', amount: total });
+      emitEvent({ type: 'train_dispatched', amount: bonus, early: false });
     }
-    return true;
+    return instantReward;
+  }
+
+  launchTruckBayEarly(bayId, emitEvent) {
+    const bay = this.truckBays[bayId];
+    if (!bay || !bay.unlocked || !bay.order) return { ok: false, payout: 0, filled: 0, total: 0 };
+    const preview = this.getEarlyLaunchPreview(bay.order);
+    const isSemi = bay.order.isSemi;
+    if (preview.filled > 0) this.stats.trucksDispatched += 1;
+    bay.order = null;
+    bay.respawnTimer = isSemi
+      ? MOBILE_CONFIG.PAYOUTS.SEMI_TRUCK.respawnSec
+      : MOBILE_CONFIG.PAYOUTS.PICKUP_TRUCK.respawnSec;
+    emitEvent({ type: 'truck_dispatched', bayId: bay.id, amount: preview.earlyBonus, early: true });
+    return { ok: true, payout: preview.earlyBonus, filled: preview.filled, total: preview.total };
+  }
+
+  launchRailTrainEarly(emitEvent) {
+    if (!this.railUnlocked || !this.railTrain) return { ok: false, payout: 0, filled: 0, total: 0 };
+    const preview = this.getEarlyLaunchPreview(this.railTrain);
+    if (preview.filled > 0) this.stats.trainsDispatched += 1;
+    this.railTrain = null;
+    this.railRespawnTimer = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN.respawnSec;
+    emitEvent({ type: 'train_dispatched', amount: preview.earlyBonus, early: true });
+    return { ok: true, payout: preview.earlyBonus, filled: preview.filled, total: preview.total };
   }
 
   spawnCash(x, y, amount, padId) {
