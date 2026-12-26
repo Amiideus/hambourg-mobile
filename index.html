@@ -63,9 +63,9 @@
     </header>
 
     <!-- Slim Act IV Flagship Finale Tracker -->
-    <section id="hud-flagship" class="hud-pill flagship-bar hidden" aria-label="SS Hamburg flagship goal">
+    <section id="hud-flagship" class="hud-pill flagship-bar hidden" aria-label="Flagship goal">
       <div class="flagship-top">
-        <span class="flagship-title">★ SS HAMBURG</span>
+        <span id="flagship-title" class="flagship-title">★ SS HAMBURG</span>
         <span id="flagship-total" class="flagship-total">0/100 TEU</span>
       </div>
       <div class="flagship-letters">
@@ -112,17 +112,19 @@
       </div>
     </div>
 
-    <!-- SS HAMBURG Victory Run Card -->
+    <!-- Flagship Victory Run Card & Charter Prestige -->
     <div id="modal-victory" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
       <div class="modal-card victory-card">
         <div class="modal-tag tag-gold">★ PORT MASTER ★</div>
         <h2 id="victory-title">SS HAMBURG Dispatched!</h2>
-        <p id="victory-sub">100 TEU loaded across all four cargo classes.</p>
+        <p id="victory-sub">100 TEU loaded across all four cargo classes · +1 Foreman Blueprint earned!</p>
         <div id="victory-stats" class="victory-stats"></div>
+        <div id="victory-blueprints" class="bp-box"></div>
         <div class="modal-actions">
+          <button id="btn-charter-next" class="sheet-btn btn-gold" type="button">Charter Port 2: Rotterdam →</button>
           <button id="btn-copy-score" class="sheet-btn btn-accent" type="button">Copy Share Score</button>
           <button id="btn-continue-endless" class="sheet-btn" type="button">Continue Endless Mega-Port</button>
-          <button id="btn-victory-restart" class="sheet-btn btn-danger-outline" type="button">New Port</button>
+          <button id="btn-victory-restart" class="sheet-btn btn-danger-outline" type="button">Reset Run</button>
         </div>
       </div>
     </div>
@@ -146,6 +148,11 @@
           <li><span class="legend-dot dot-red"></span><strong>Sort S / F / T / Z</strong> cargo into matching truck & rail slots to earn cash.</li>
         </ul>
 
+        <div id="sheet-blueprints-group" class="sheet-group hidden">
+          <div class="sheet-label">Permanent Foreman Blueprints</div>
+          <div id="sheet-blueprints" class="bp-box"></div>
+        </div>
+
         <div class="sheet-group">
           <div class="sheet-label">Simulation Speed</div>
           <div class="btn-row btn-row-3">
@@ -165,10 +172,11 @@
 
         <div class="sheet-group">
           <div class="sheet-label">Playtest Actions</div>
-          <div class="btn-row btn-row-3">
+          <div class="btn-row btn-row-2">
             <button id="btn-dev-cash1k" class="sheet-btn btn-secondary" type="button">+$1,000</button>
             <button id="btn-dev-cash10k" class="sheet-btn btn-secondary" type="button">+$10,000</button>
             <button id="btn-dev-giant" class="sheet-btn btn-secondary" type="button">Giant Ship</button>
+            <button id="btn-dev-flagship" class="sheet-btn btn-secondary" type="button">Finish Flagship</button>
           </div>
         </div>
 

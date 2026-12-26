@@ -94,10 +94,19 @@ export class MobileRenderer {
         if (sp && ct) {
           this.spawnPopup(sp.x, sp.y - 46, `🌊 ${e.skewLetter} SURGE!`, ct.bg, 1.2);
         }
+      } else if (e.type === 'unit_stalled') {
+        this.spawnPopup(e.x, e.y - 26, '🔧 STALL!', '#FF8A95', 1.1);
+      } else if (e.type === 'wrench_rescue') {
+        this.shockwaves.push({ x: e.x, y: e.y, r: 10, maxR: 84, alpha: 1 });
+        const label = e.byForeman ? `🔧 NITRO 1.5× +$${e.bonus}` : `🚛 TOW +$${e.bonus}`;
+        this.spawnPopup(e.x, e.y - 28, label, '#6EE7B7', 1.2);
+      } else if (e.type === 'port_chartered') {
+        this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
+        this.spawnPopup(sim.foreman.x, sim.foreman.y - 54, `⚓ PORT ${e.portIndex}: ${e.city.toUpperCase()}`, '#F4D35E', 1.35);
       } else if (e.type === 'flagship_complete') {
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 5, maxR: 190, alpha: 1 });
-        this.spawnPopup(sim.foreman.x, sim.foreman.y - 60, '★ SS HAMBURG! ★', '#F4D35E', 1.4);
+        this.spawnPopup(sim.foreman.x, sim.foreman.y - 60, `★ ${e.flagshipName || 'SS HAMBURG'}! ★`, '#F4D35E', 1.4);
       } else if (e.type === 'bailout') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 44, `LOAN +$${e.amount}`, '#6EE7B7', 1.2);
       }
@@ -202,11 +211,12 @@ export class MobileRenderer {
     const H = MOBILE_CONFIG.WORLD_HEIGHT;
     const waterY = MOBILE_CONFIG.WATER_LINE_Y;
 
-    // Elbe river water gradient
+    // River water gradient themed by active Port Charter
+    const charter = sim.getPortCharter ? sim.getPortCharter() : null;
     const wg = ctx.createLinearGradient(0, 0, 0, waterY);
-    wg.addColorStop(0, '#123146');
-    wg.addColorStop(0.75, '#1B4965');
-    wg.addColorStop(1, '#26617E');
+    wg.addColorStop(0, charter ? charter.waterTop : '#123146');
+    wg.addColorStop(0.75, charter ? charter.waterMid : '#1B4965');
+    wg.addColorStop(1, charter ? charter.waterLow : '#26617E');
     ctx.fillStyle = wg;
     ctx.fillRect(-160, -240, W + 320, waterY + 240);
 
@@ -1201,7 +1211,24 @@ export class MobileRenderer {
     const turbo = sim.overclockTimer > 0;
     for (let i = 0; i < sim.fleet.units.length; i += 1) {
       const u = sim.fleet.units[i];
-      if (turbo && u.state !== 'IDLE') {
+      if (u.stalled) {
+        const pulse = 0.55 + Math.sin(this.time * 12) * 0.35;
+        ctx.save();
+        ctx.strokeStyle = `rgba(232, 72, 85, ${pulse})`;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(u.x, u.y, u.kind === 'YARD_TRUCK' ? 26 : 21, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (u.nitroTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#F4D35E';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(u.x, u.y, u.kind === 'YARD_TRUCK' ? 25 : 20, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (turbo && u.state !== 'IDLE') {
         ctx.save();
         ctx.strokeStyle = 'rgba(46, 196, 182, 0.72)';
         ctx.lineWidth = 2.5;
@@ -1241,6 +1268,25 @@ export class MobileRenderer {
         ctx.fill();
         ctx.fillStyle = '#1E293B';
         ctx.fillRect(-6, -6, 10, 12);
+      } else if (u.kind === 'TOW_RIG') {
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        drawRoundedRect(ctx, -18, -11, 38, 24, 6);
+        ctx.fill();
+        // Safety-yellow / navy wrecker chassis
+        ctx.fillStyle = '#F4D35E';
+        drawRoundedRect(ctx, -19, -11, 34, 22, 5);
+        ctx.fill();
+        ctx.fillStyle = '#14213D';
+        ctx.fillRect(2, -8, 10, 16);
+        // Rear tow boom
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-23, -3, 14, 6);
+        // Flashing red/blue strobe when actively rescuing
+        const flashRed = Math.floor(this.time * 10) % 2 === 0;
+        ctx.fillStyle = u.state === 'TO_RESCUE' ? (flashRed ? '#E84855' : '#38BDF8') : '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(-4, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         // YARD_TRUCK
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
@@ -1268,6 +1314,19 @@ export class MobileRenderer {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(`+${u.stack.length - 4}`, u.x, u.y - 48.5);
+      }
+      if (u.stalled) {
+        ctx.fillStyle = '#0F1D2B';
+        drawRoundedRect(ctx, u.x - 13, u.y - 38, 26, 17, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#E84855';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#F4D35E';
+        ctx.fillText('🔧', u.x, u.y - 29.5);
       }
     }
   }

@@ -23,6 +23,7 @@ export class RoadNetwork {
       density: 0,
       congestionRatio: 0,
       speedFactor: 1,
+      redCongestionTime: 0,
     }));
   }
 
@@ -52,6 +53,11 @@ export class RoadNetwork {
         const span = Math.max(0.01, cfg.asphaltFloorAtDensity - cfg.asphaltFullUntilDensity);
         const t = Math.min(1, (seg.density - cfg.asphaltFullUntilDensity) / span);
         seg.speedFactor = 1.0 - t * (1.0 - cfg.minCongestionSpeedFactor);
+      }
+      if (seg.paved && seg.congestionRatio >= cfg.redRatio) {
+        seg.redCongestionTime += dt;
+      } else {
+        seg.redCongestionTime = Math.max(0, seg.redCongestionTime - dt * 1.5);
       }
     }
   }
@@ -138,6 +144,7 @@ export class FleetManager {
   reset() {
     this.nextUnitId = 1;
     this.units = [];
+    this.stallCooldown = 0;
   }
 
   spawnUnit(kind, x = MOBILE_CONFIG.GARAGE_SPAWN.x, y = MOBILE_CONFIG.GARAGE_SPAWN.y) {
@@ -156,6 +163,10 @@ export class FleetManager {
       onRoad: false,
       idleTimer: 0,
       chosenLaneId: null,
+      stalled: false,
+      stallAutoTimer: 0,
+      nitroTimer: 0,
+      rescueTargetId: null,
     };
     this.units.push(unit);
     return unit;
@@ -206,6 +217,7 @@ export class FleetManager {
   onPortUpgraded(upgradeKind, world, roadNetwork) {
     for (let i = 0; i < this.units.length; i += 1) {
       const unit = this.units[i];
+      if (unit.kind === 'TOW_RIG' || unit.stalled) continue;
       if (upgradeKind === 'CONTAINERS' && unit.stack.length > 0) {
         for (let s = 0; s < unit.stack.length; s += 1) {
           if (unit.stack[s].kind === 'CRATE') unit.stack[s].kind = 'TEU';
@@ -325,6 +337,7 @@ export class FleetManager {
   }
 
   assignTask(unit, world, roadNetwork, reserved, unitIndex = 0) {
+    if (unit.kind === 'TOW_RIG') return false;
     // Collect open exit demands (Rail first if unlocked & TEU available, then Truck Bays)
     const demands = [];
     const prioLetter = world.priorityLetter;
@@ -499,11 +512,123 @@ export class FleetManager {
     unit.waypoints = [];
   }
 
+  triggerStall(unit, emitEvent) {
+    if (!unit || unit.stalled || unit.kind === 'TOW_RIG') return false;
+    unit.stalled = true;
+    unit.stallAutoTimer = MOBILE_CONFIG.ENDGAME.STALL_AUTO_RECOVER_SEC;
+    unit.nitroTimer = 0;
+    if (emitEvent) {
+      emitEvent({ type: 'unit_stalled', unitId: unit.id, kind: unit.kind, x: unit.x, y: unit.y });
+    }
+    return true;
+  }
+
+  rescueUnit(unit, byForeman, emitEvent, payoutMult = 1) {
+    if (!unit || !unit.stalled) return 0;
+    const eCfg = MOBILE_CONFIG.ENDGAME;
+    unit.stalled = false;
+    unit.stallAutoTimer = 0;
+    unit.nitroTimer = eCfg.NITRO_DURATION;
+    const base = byForeman ? eCfg.WRENCH_RESCUE_BONUS : eCfg.TOW_RESCUE_BONUS;
+    const bonus = Math.round(base * payoutMult);
+    if (emitEvent) {
+      emitEvent({
+        type: 'wrench_rescue',
+        unitId: unit.id,
+        byForeman: Boolean(byForeman),
+        bonus,
+        x: unit.x,
+        y: unit.y,
+      });
+    }
+    return bonus;
+  }
+
   update(dt, world, roadNetwork, emitEvent, speedMult = 1, payoutMult = 1) {
+    const eCfg = MOBILE_CONFIG.ENDGAME;
+    this.stallCooldown = Math.max(0, (this.stallCooldown || 0) - dt);
+
+    let stalledCount = 0;
+    for (let i = 0; i < this.units.length; i += 1) {
+      if (this.units[i].stalled) stalledCount += 1;
+    }
+
+    if (this.stallCooldown <= 0 && stalledCount < eCfg.MAX_CONCURRENT_STALLS) {
+      for (let s = 0; s < roadNetwork.segments.length; s += 1) {
+        const seg = roadNetwork.segments[s];
+        if (!seg.paved || seg.redCongestionTime < eCfg.STALL_CONGESTION_SEC) continue;
+        const victim = this.units.find(
+          (u) => !u.stalled
+            && u.state !== 'IDLE'
+            && (u.kind === 'FORKLIFT' || u.kind === 'YARD_TRUCK')
+            && u.chosenLaneId === seg.id
+            && (u.nitroTimer || 0) <= 0
+        );
+        if (victim) {
+          this.triggerStall(victim, emitEvent);
+          seg.redCongestionTime = 0;
+          this.stallCooldown = eCfg.STALL_COOLDOWN_SEC;
+          break;
+        }
+      }
+    }
+
     let reserved = null;
     for (let i = 0; i < this.units.length; i += 1) {
       const unit = this.units[i];
       const cfg = MOBILE_CONFIG.FLEET[unit.kind];
+
+      if (unit.nitroTimer > 0) {
+        unit.nitroTimer = Math.max(0, unit.nitroTimer - dt);
+      }
+
+      if (unit.kind === 'TOW_RIG') {
+        let target = unit.rescueTargetId
+          ? this.units.find((u) => u.id === unit.rescueTargetId && u.stalled)
+          : null;
+        if (!target) {
+          target = this.units.find((u) => u.stalled) || null;
+          unit.rescueTargetId = target ? target.id : null;
+        }
+        const dest = target || eCfg.TOW_STANDBY_POS;
+        const dx = dest.x - unit.x;
+        const dy = dest.y - unit.y;
+        const dist = Math.hypot(dx, dy);
+        const seg = roadNetwork.getSegmentAt(unit.x, unit.y);
+        unit.onRoad = Boolean(seg);
+        unit.chosenLaneId = seg ? seg.id : null;
+        const roadMult = seg ? seg.speedFactor : cfg.mudFactor;
+        unit.lastSpeedFactor = roadMult;
+        const step = cfg.speed * roadMult * speedMult * dt;
+
+        if (target && dist <= 28) {
+          this.rescueUnit(target, false, emitEvent, payoutMult);
+          world.stats.stallsRescued = (world.stats.stallsRescued || 0) + 1;
+          unit.rescueTargetId = null;
+        } else if (dist > 4) {
+          const move = Math.min(dist, step);
+          unit.x += (dx / dist) * move;
+          unit.y += (dy / dist) * move;
+          unit.facingAngle = Math.atan2(dy, dx);
+        }
+        unit.state = target ? 'TO_RESCUE' : 'IDLE';
+        continue;
+      }
+
+      if (unit.stalled) {
+        const seg = roadNetwork.getSegmentAt(unit.x, unit.y);
+        unit.onRoad = Boolean(seg);
+        unit.chosenLaneId = seg ? seg.id : null;
+        if (seg) {
+          seg.rawLoad += cfg.trafficWeight * 1.4;
+        }
+        unit.stallAutoTimer -= dt;
+        if (unit.stallAutoTimer <= 0) {
+          unit.stalled = false;
+          unit.stallAutoTimer = 0;
+        }
+        continue;
+      }
 
       if (unit.state === 'IDLE') {
         unit.idleTimer -= dt;
@@ -533,9 +658,10 @@ export class FleetManager {
       unit.lastSpeedFactor = speedFactor;
       const hasTeu = unit.stack.some((c) => c.kind === 'TEU');
       const prioBonus = (world.priorityLetter && unit.stack.some((c) => c.letter === world.priorityLetter))
-        ? MOBILE_CONFIG.ENDGAME.PRIORITY_SPEED_BONUS
+        ? eCfg.PRIORITY_SPEED_BONUS
         : 1;
-      const moveSpeed = cfg.speed * speedFactor * (hasTeu ? cfg.teuSpeedFactor : 1) * speedMult * prioBonus;
+      const nitroBonus = unit.nitroTimer > 0 ? eCfg.NITRO_SPEED_MULT : 1;
+      const moveSpeed = cfg.speed * speedFactor * (hasTeu ? cfg.teuSpeedFactor : 1) * speedMult * prioBonus * nitroBonus;
       const step = moveSpeed * dt;
 
       if (dist <= step + 8) {
@@ -557,6 +683,7 @@ export class FleetManager {
   toJSON() {
     return {
       nextUnitId: this.nextUnitId,
+      stallCooldown: this.stallCooldown,
       units: this.units.map((u) => ({
         ...u,
         stack: u.stack.map((c) => ({ ...c })),
@@ -570,8 +697,13 @@ export class FleetManager {
     this.reset();
     if (!data) return;
     this.nextUnitId = data.nextUnitId || 1;
+    this.stallCooldown = Number.isFinite(data.stallCooldown) ? data.stallCooldown : 0;
     this.units = (data.units || []).map((u) => ({
       ...u,
+      stalled: Boolean(u.stalled),
+      stallAutoTimer: Number.isFinite(u.stallAutoTimer) ? u.stallAutoTimer : 0,
+      nitroTimer: Number.isFinite(u.nitroTimer) ? u.nitroTimer : 0,
+      rescueTargetId: u.rescueTargetId || null,
       stack: (u.stack || []).map((c) => ({ ...c })),
       task: u.task ? { ...u.task } : null,
       waypoints: (u.waypoints || []).map((w) => ({ ...w })),

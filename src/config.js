@@ -73,6 +73,16 @@ export const MOBILE_CONFIG = {
       teuSpeedFactor: 0.95,
       radius: 20,
     },
+    TOW_RIG: {
+      kind: 'TOW_RIG',
+      speed: 310,
+      mudFactor: 0.72,
+      trafficWeight: 0,
+      crateCap: 0,
+      teuCap: 0,
+      teuSpeedFactor: 1.0,
+      radius: 17,
+    },
   },
 
   CONGESTION: {
@@ -307,6 +317,7 @@ export const MOBILE_CONFIG = {
 
     { id: 'pad_bay3', label: 'Truck Bay 3', x: 374, y: 834, w: 108, h: 62, cost: 220, prereq: 'pad_porter1' },
     { id: 'pad_bay4', label: 'Truck Bay 4', x: 536, y: 834, w: 108, h: 62, cost: 580, prereq: 'pad_bay3' },
+    { id: 'pad_tow_rig', label: 'Tow Rig', x: 242, y: 834, w: 108, h: 62, cost: 2800, prereq: 'pad_road_dual' },
   ],
 
   ENDGAME: {
@@ -327,6 +338,28 @@ export const MOBILE_CONFIG = {
     PRIORITY_SWITCH_DWELL: 0.35,
     PRIORITY_SPEED_BONUS: 1.15,
     CONVEYOR_TEU_PER_SEC: 1.2,
+    STALL_CONGESTION_SEC: 7.0,
+    STALL_COOLDOWN_SEC: 14.0,
+    STALL_AUTO_RECOVER_SEC: 25.0,
+    MAX_CONCURRENT_STALLS: 2,
+    WRENCH_RESCUE_RADIUS: 58,
+    WRENCH_RESCUE_BONUS: 150,
+    TOW_RESCUE_BONUS: 75,
+    NITRO_DURATION: 5.0,
+    NITRO_SPEED_MULT: 1.5,
+    TOW_STANDBY_POS: { x: 340, y: 600 },
+    BLUEPRINT_MAX_RANK: 3,
+    BLUEPRINT_SPEED_STEP: 0.15,
+    BLUEPRINT_PACK_CRATE_STEP: 2,
+    BLUEPRINT_PACK_TEU_STEP: 1,
+    BLUEPRINT_PAYOUT_STEP: 0.20,
+    BLUEPRINT_START_CASH_STEP: 120,
+    PORT_CHARTERS: [
+      { portIndex: 1, city: 'Hamburg', flagship: 'SS HAMBURG', perLetter: 25, payoutMult: 1.0, waterTop: '#123146', waterMid: '#1B4965', waterLow: '#26617E' },
+      { portIndex: 2, city: 'Rotterdam', flagship: 'MS ROTTERDAM', perLetter: 35, payoutMult: 1.35, waterTop: '#0F363B', waterMid: '#15545A', waterLow: '#1E7378' },
+      { portIndex: 3, city: 'Antwerp', flagship: 'SS ANTWERP', perLetter: 45, payoutMult: 1.75, waterTop: '#16284F', waterMid: '#1E3A6E', waterLow: '#2A5092' },
+      { portIndex: 4, city: 'Singapore', flagship: 'MV SINGAPORE', perLetter: 55, payoutMult: 2.2, waterTop: '#0F2E44', waterMid: '#164B6E', waterLow: '#1E6B94' },
+    ],
   },
 };
 

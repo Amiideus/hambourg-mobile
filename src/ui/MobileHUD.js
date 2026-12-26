@@ -24,6 +24,7 @@ export class MobileHUD {
     this.elStreak = document.getElementById('hud-streak-badge');
     this.elAct = document.getElementById('hud-act-badge');
     this.elFlagship = document.getElementById('hud-flagship');
+    this.elFlagTitle = document.getElementById('flagship-title');
     this.elFlagTotal = document.getElementById('flagship-total');
     this.elFlagFill = document.getElementById('flagship-fill');
     this.elFlagLetters = {
@@ -51,13 +52,20 @@ export class MobileHUD {
     this.btnBailout = document.getElementById('btn-bailout');
     this.btnRestartBankrupt = document.getElementById('btn-restart-bankrupt');
     this.modalVictory = document.getElementById('modal-victory');
+    this.elVictoryTitle = document.getElementById('victory-title');
+    this.elVictorySub = document.getElementById('victory-sub');
     this.elVictoryStats = document.getElementById('victory-stats');
+    this.elVictoryBlueprints = document.getElementById('victory-blueprints');
+    this.btnCharterNext = document.getElementById('btn-charter-next');
     this.btnCopyScore = document.getElementById('btn-copy-score');
     this.btnContinueEndless = document.getElementById('btn-continue-endless');
     this.btnVictoryRestart = document.getElementById('btn-victory-restart');
+    this.elSheetBpGroup = document.getElementById('sheet-blueprints-group');
+    this.elSheetBlueprints = document.getElementById('sheet-blueprints');
     this.elTelemetry = document.getElementById('hud-telemetry');
     this.speedButtons = Array.from(document.querySelectorAll('.btn-speed'));
     this.lastVictoryRendered = false;
+    this.lastBpSig = '';
 
     this.bind();
     this.syncSoundIcon();
@@ -113,11 +121,20 @@ export class MobileHUD {
       this.modalBankrupt.classList.add('hidden');
     });
 
+    this.btnCharterNext.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.modalVictory.classList.add('hidden');
+      this.lastVictoryRendered = false;
+      this.lastBpSig = '';
+      if (this.cb.onCharterNext) this.cb.onCharterNext();
+    });
+
     this.btnCopyScore.addEventListener('click', () => {
       const fs = this.sim.flagship;
+      const charter = this.sim.getPortCharter();
       const steps = MOBILE_CONFIG.ENDGAME.STREAK_STEPS;
       const peakMult = steps[Math.min(this.sim.peakStreak, steps.length - 1)];
-      const text = `🚢 Cleared Hambourg Mobile (SS HAMBURG 100 TEU) in ${this.formatTime(fs.completedAtTime || this.sim.time)} · Peak Streak ×${peakMult.toFixed(1)} · ${Math.round(fs.peakTeuPerMin)} TEU/m! Play: https://amiideus.github.io/hambourg-mobile/`;
+      const text = `🚢 Cleared ${charter.flagship} (${charter.city} · Port ${this.sim.portIndex}) in ${this.formatTime(fs.completedAtTime || this.sim.time)} · Peak Streak ×${peakMult.toFixed(1)} · ${Math.round(fs.peakTeuPerMin)} TEU/m! Play: https://amiideus.github.io/hambourg-mobile/`;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).catch(() => {});
       }
@@ -133,6 +150,7 @@ export class MobileHUD {
     this.btnVictoryRestart.addEventListener('click', () => {
       this.modalVictory.classList.add('hidden');
       this.lastVictoryRendered = false;
+      this.lastBpSig = '';
       this.cb.onReset();
     });
 
@@ -146,11 +164,13 @@ export class MobileHUD {
 
     document.getElementById('btn-preset-mid').addEventListener('click', () => {
       this.lastVictoryRendered = false;
+      this.lastBpSig = '';
       this.cb.onLoadPreset('MID');
       this.toggleMenu(false);
     });
     document.getElementById('btn-preset-mega').addEventListener('click', () => {
       this.lastVictoryRendered = false;
+      this.lastBpSig = '';
       this.cb.onLoadPreset('MEGA');
       this.toggleMenu(false);
     });
@@ -167,8 +187,17 @@ export class MobileHUD {
       this.camera.focusOn(386, 170, 2.2);
       this.toggleMenu(false);
     });
+    document.getElementById('btn-dev-flagship').addEventListener('click', () => {
+      this.sfx.unlock();
+      this.sim.completeFlagshipNow();
+      this.lastVictoryRendered = false;
+      this.lastBpSig = '';
+      this.toggleMenu(false);
+      this.forceRefresh();
+    });
     document.getElementById('btn-new-game').addEventListener('click', () => {
       this.lastVictoryRendered = false;
+      this.lastBpSig = '';
       this.cb.onReset();
       this.toggleMenu(false);
     });
@@ -192,6 +221,13 @@ export class MobileHUD {
 
   collectAlerts() {
     const alerts = [];
+    // Stalled vehicles (top priority rescue callout)
+    for (let i = 0; i < this.sim.fleet.units.length; i += 1) {
+      const u = this.sim.fleet.units[i];
+      if (u.stalled) {
+        alerts.push({ id: `stall_${u.id}`, cls: 'alert-stall', text: '🔧 STALL · RESCUE', x: u.x, y: u.y });
+      }
+    }
     // Active Overclock Turbo timer
     if (this.sim.overclockTimer > 0) {
       const oc = MOBILE_CONFIG.ENDGAME.OVERCLOCK_PAD;
@@ -243,14 +279,57 @@ export class MobileHUD {
     return alerts.slice(0, 3);
   }
 
+  renderBlueprintPanel(container) {
+    if (!container) return;
+    const bp = this.sim.blueprints;
+    const maxLv = MOBILE_CONFIG.ENDGAME.BLUEPRINT_MAX_RANK;
+    const perks = [
+      { kind: 'speed', name: 'Turbo Boots', stat: '+15% Spd', lv: bp.speedLv },
+      { kind: 'pack', name: 'Heavy Rigging', stat: '+2C/+1T', lv: bp.packLv },
+      { kind: 'payout', name: 'Port Syndicate', stat: '+20% $/+$120', lv: bp.payoutLv },
+    ];
+    container.innerHTML = '';
+    const hdr = document.createElement('div');
+    hdr.className = 'bp-header';
+    hdr.innerHTML = `<span>FOREMAN BLUEPRINTS</span><span>${bp.points} BP</span>`;
+    container.appendChild(hdr);
+
+    const grid = document.createElement('div');
+    grid.className = 'bp-grid';
+    for (let i = 0; i < perks.length; i += 1) {
+      const p = perks[i];
+      const canBuy = bp.points > 0 && p.lv < maxLv;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `bp-btn${canBuy ? ' available' : ''}`;
+      btn.disabled = !canBuy;
+      btn.dataset.bpKind = p.kind;
+      btn.innerHTML = `<span class="bp-btn-name">${p.name}</span><span class="bp-btn-stat">${p.stat}</span><span class="bp-btn-lv">Lv ${p.lv}/${maxLv}</span>`;
+      btn.addEventListener('click', () => {
+        this.sfx.unlock();
+        if (this.sim.spendBlueprint(p.kind)) {
+          this.lastBpSig = '';
+          if (this.cb.onSave) this.cb.onSave();
+          this.forceRefresh();
+        }
+      });
+      grid.appendChild(btn);
+    }
+    container.appendChild(grid);
+  }
+
   update(nowMs, fps, meanTickMs) {
     if (nowMs - this.lastUpdate < 110) return;
     this.lastUpdate = nowMs;
 
+    const charter = this.sim.getPortCharter();
     const cashInt = Math.round(this.sim.cash);
     this.elCash.textContent = cashInt < 0 ? `-$${Math.abs(cashInt)}` : `$${cashInt.toLocaleString('en-US')}`;
     this.elCash.classList.toggle('negative', cashInt < 0);
-    this.elAct.textContent = ACT_LABELS[this.sim.act] || ACT_LABELS[1];
+    const actText = ACT_LABELS[this.sim.act] || ACT_LABELS[1];
+    this.elAct.textContent = this.sim.portIndex > 1
+      ? `${charter.city.toUpperCase()} · ACT ${['I', 'II', 'III', 'IV'][this.sim.act - 1] || this.sim.act}`
+      : actText;
 
     // Port Streak multiplier badge
     const showStreak = this.sim.streak > 0;
@@ -259,12 +338,13 @@ export class MobileHUD {
       this.elStreak.textContent = `×${this.sim.streakMultiplier.toFixed(1)}`;
     }
 
-    // Slim SS HAMBURG flagship bar (Act IV)
+    // Slim Flagship bar (Act IV)
     const fs = this.sim.flagship;
     const showFlag = fs.active && !fs.dismissed;
     this.elFlagship.classList.toggle('hidden', !showFlag);
     this.elAlerts.classList.toggle('with-flagship', showFlag);
     if (showFlag) {
+      this.elFlagTitle.textContent = `★ ${fs.name || charter.flagship}`;
       this.elFlagTotal.textContent = `${fs.totalDelivered}/${fs.totalTarget} TEU`;
       this.elFlagFill.style.width = `${Math.min(100, (fs.totalDelivered / fs.totalTarget) * 100)}%`;
       for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
@@ -342,18 +422,33 @@ export class MobileHUD {
       this.btnBailout.classList.toggle('hidden', this.sim.bailoutUsed);
     }
 
-    // SS HAMBURG Victory Run Card
+    // Blueprints visibility & rendering (Victory + Menu)
+    const bp = this.sim.blueprints;
+    const showSheetBp = bp.totalEarned > 0 || this.sim.portIndex > 1;
+    this.elSheetBpGroup.classList.toggle('hidden', !showSheetBp);
+    const bpSig = `${bp.points}:${bp.speedLv}:${bp.packLv}:${bp.payoutLv}:${this.sim.portIndex}`;
+    if (bpSig !== this.lastBpSig) {
+      this.lastBpSig = bpSig;
+      this.renderBlueprintPanel(this.elVictoryBlueprints);
+      if (showSheetBp) this.renderBlueprintPanel(this.elSheetBlueprints);
+    }
+
+    // Flagship Victory Run Card & Charter Prestige CTA
     const showVictory = fs.completed && !fs.dismissed;
     this.modalVictory.classList.toggle('hidden', !showVictory);
     if (showVictory && !this.lastVictoryRendered) {
       this.lastVictoryRendered = true;
+      const nextCharter = this.sim.getPortCharter(this.sim.portIndex + 1);
+      this.elVictoryTitle.textContent = `${fs.name || charter.flagship} Dispatched!`;
+      this.elVictorySub.textContent = `${fs.totalTarget} TEU loaded across S/F/T/Z · +1 Foreman Blueprint earned!`;
+      this.btnCharterNext.textContent = `Charter Port ${nextCharter.portIndex}: ${nextCharter.city} →`;
       const steps = MOBILE_CONFIG.ENDGAME.STREAK_STEPS;
       const peakMult = steps[Math.min(this.sim.peakStreak, steps.length - 1)];
       this.elVictoryStats.innerHTML = [
         ['Clear Time', this.formatTime(fs.completedAtTime || this.sim.time)],
         ['Peak Streak', `×${peakMult.toFixed(1)}`],
         ['Peak TEU/m', `${Math.round(fs.peakTeuPerMin)}`],
-        ['Ships / Trains', `${this.sim.world.stats.shipsServed} / ${this.sim.world.stats.trainsDispatched}`],
+        ['Rescues / Ships', `${this.sim.world.stats.stallsRescued || 0} / ${this.sim.world.stats.shipsServed}`],
       ].map(([label, val]) => `<div class="v-stat"><div class="v-stat-label">${label}</div><div class="v-stat-val">${val}</div></div>`).join('');
     }
 

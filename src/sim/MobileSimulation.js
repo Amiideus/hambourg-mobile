@@ -23,11 +23,22 @@ export class MobileSimulation {
     this.reset(seed);
   }
 
-  reset(seed = 1337) {
+  reset(seed = 1337, preservePrestige = false) {
     this.seed = seed >>> 0;
     this.rng = mulberry32(this.seed);
     this.time = 0;
-    this.cash = MOBILE_CONFIG.STARTING_CASH;
+    if (!preservePrestige || !this.blueprints) {
+      this.portIndex = 1;
+      this.blueprints = {
+        points: 0,
+        totalEarned: 0,
+        speedLv: 0,
+        packLv: 0,
+        payoutLv: 0,
+      };
+    }
+    const charter = this.getPortCharter();
+    this.cash = MOBILE_CONFIG.STARTING_CASH + this.blueprints.payoutLv * MOBILE_CONFIG.ENDGAME.BLUEPRINT_START_CASH_STEP;
     this.act = 1;
     this.bankrupt = false;
     this.bailoutUsed = false;
@@ -41,11 +52,12 @@ export class MobileSimulation {
     this.overclockDwell = 0;
     this.overclockActivations = 0;
     this.prioritySwitchDwell = { letter: null, dwell: 0, locked: false };
-    const fTarget = MOBILE_CONFIG.ENDGAME.FLAGSHIP_PER_LETTER;
+    const fTarget = charter.perLetter;
     this.flagship = {
       active: false,
       completed: false,
       dismissed: false,
+      name: charter.flagship,
       targetPerLetter: fTarget,
       delivered: { S: 0, F: 0, T: 0, Z: 0 },
       totalDelivered: 0,
@@ -63,6 +75,92 @@ export class MobileSimulation {
     this.foreman = new Foreman();
     this.world = new PortWorld(this.rng);
     this.fleet = new FleetManager();
+    this.applyBlueprintBonuses();
+  }
+
+  getPortCharter(portIndex = this.portIndex || 1) {
+    const list = MOBILE_CONFIG.ENDGAME.PORT_CHARTERS;
+    const found = list.find((c) => c.portIndex === portIndex);
+    if (found) return found;
+    const last = list[list.length - 1];
+    const extra = Math.max(0, portIndex - last.portIndex);
+    return {
+      portIndex,
+      city: `Port ${portIndex}`,
+      flagship: `TITAN-${portIndex}`,
+      perLetter: last.perLetter + extra * 10,
+      payoutMult: Number((last.payoutMult + extra * 0.45).toFixed(2)),
+      waterTop: last.waterTop,
+      waterMid: last.waterMid,
+      waterLow: last.waterLow,
+    };
+  }
+
+  getSpeedBlueprintMult() {
+    const lv = this.blueprints ? this.blueprints.speedLv : 0;
+    return 1 + lv * MOBILE_CONFIG.ENDGAME.BLUEPRINT_SPEED_STEP;
+  }
+
+  getTotalPayoutMultiplier() {
+    const charterMult = this.getPortCharter().payoutMult;
+    const bpLv = this.blueprints ? this.blueprints.payoutLv : 0;
+    const bpMult = 1 + bpLv * MOBILE_CONFIG.ENDGAME.BLUEPRINT_PAYOUT_STEP;
+    return this.streakMultiplier * charterMult * bpMult;
+  }
+
+  applyBlueprintBonuses() {
+    if (!this.foreman || !this.world || !this.blueprints) return;
+    const cfg = MOBILE_CONFIG.FOREMAN;
+    const eCfg = MOBILE_CONFIG.ENDGAME;
+    const capPad = this.world.getPad('pad_cap1');
+    const hasPackLv2 = Boolean(capPad && capPad.level > 0);
+    const baseCrate = this.foreman.hasExo
+      ? cfg.exoCrateCap
+      : hasPackLv2
+        ? cfg.packLv2CrateCap
+        : cfg.baseCrateCap;
+    const baseTeu = this.foreman.hasExo ? cfg.exoTeuCap : cfg.baseTeuCap;
+    this.foreman.carryCrateCap = baseCrate + this.blueprints.packLv * eCfg.BLUEPRINT_PACK_CRATE_STEP;
+    this.foreman.carryTeuCap = baseTeu + this.blueprints.packLv * eCfg.BLUEPRINT_PACK_TEU_STEP;
+  }
+
+  spendBlueprint(kind) {
+    const maxRank = MOBILE_CONFIG.ENDGAME.BLUEPRINT_MAX_RANK;
+    if (!this.blueprints || this.blueprints.points < 1) return false;
+    const key = kind === 'speed' ? 'speedLv' : kind === 'pack' ? 'packLv' : kind === 'payout' ? 'payoutLv' : null;
+    if (!key || this.blueprints[key] >= maxRank) return false;
+    this.blueprints[key] += 1;
+    this.blueprints.points -= 1;
+    this.applyBlueprintBonuses();
+    this.emitEvent({ type: 'blueprint_spent', kind, level: this.blueprints[key] });
+    return true;
+  }
+
+  charterNextPort(force = false) {
+    if (!force && !this.flagship.completed) return null;
+    this.portIndex = (this.portIndex || 1) + 1;
+    this.reset((this.seed + this.portIndex * 97) >>> 0, true);
+    const charter = this.getPortCharter();
+    this.emitEvent({
+      type: 'port_chartered',
+      portIndex: this.portIndex,
+      city: charter.city,
+      flagship: charter.flagship,
+    });
+    return charter;
+  }
+
+  completeFlagshipNow() {
+    this.flagship.active = true;
+    this.flagship.dismissed = false;
+    const target = this.flagship.targetPerLetter;
+    for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
+      const L = MOBILE_CONFIG.CARGO_KEYS[i];
+      while (!this.flagship.completed && this.flagship.delivered[L] < target) {
+        this.recordFlagshipTeu(L);
+      }
+    }
+    return this.flagship.completed;
   }
 
   getStreakMultiplier() {
@@ -95,11 +193,17 @@ export class MobileSimulation {
     if (fs.totalDelivered >= fs.totalTarget) {
       fs.completed = true;
       fs.completedAtTime = this.time;
+      this.blueprints.points += 1;
+      this.blueprints.totalEarned += 1;
+      const charter = this.getPortCharter();
       this.emitEvent({
         type: 'flagship_complete',
         time: this.time,
         peakStreak: this.peakStreak,
         peakTeuPerMin: Math.round(fs.peakTeuPerMin),
+        portIndex: this.portIndex,
+        city: charter.city,
+        flagshipName: charter.flagship,
       });
     }
   }
@@ -145,7 +249,7 @@ export class MobileSimulation {
         this.fleet.spawnUnit('PORTER', 380, 690);
         break;
       case 'pad_cap1':
-        this.foreman.carryCrateCap = Math.max(this.foreman.carryCrateCap, MOBILE_CONFIG.FOREMAN.packLv2CrateCap);
+        this.applyBlueprintBonuses();
         break;
       case 'pad_warehouse':
         this.world.warehouseUnlocked = true;
@@ -180,11 +284,14 @@ export class MobileSimulation {
         break;
       case 'pad_exo':
         this.foreman.hasExo = true;
-        this.foreman.carryCrateCap = MOBILE_CONFIG.FOREMAN.exoCrateCap;
-        this.foreman.carryTeuCap = MOBILE_CONFIG.FOREMAN.exoTeuCap;
+        this.applyBlueprintBonuses();
         break;
       case 'pad_yard_truck':
         this.fleet.spawnUnit('YARD_TRUCK', MOBILE_CONFIG.GARAGE_SPAWN.x + 60, MOBILE_CONFIG.GARAGE_SPAWN.y + 30);
+        break;
+      case 'pad_tow_rig':
+        this.world.towRigUnlocked = true;
+        this.fleet.spawnUnit('TOW_RIG', MOBILE_CONFIG.ENDGAME.TOW_STANDBY_POS.x, MOBILE_CONFIG.ENDGAME.TOW_STANDBY_POS.y);
         break;
       case 'pad_autobank':
         this.world.autoBankUnlocked = true;
@@ -395,6 +502,21 @@ export class MobileSimulation {
       this.prioritySwitchDwell.locked = false;
     }
 
+    // 2d) Wrench Rescue — walk near stalled vehicle to clear it with 1.5x Nitro Boost + bonus
+    const rescueR = MOBILE_CONFIG.ENDGAME.WRENCH_RESCUE_RADIUS;
+    const rescueRSq = rescueR * rescueR;
+    for (let i = 0; i < this.fleet.units.length; i += 1) {
+      const u = this.fleet.units[i];
+      if (!u.stalled) continue;
+      const dx = u.x - f.x;
+      const dy = u.y - f.y;
+      if (dx * dx + dy * dy <= rescueRSq) {
+        const bonus = this.fleet.rescueUnit(u, true, (e) => this.emitEvent(e), this.getTotalPayoutMultiplier());
+        if (bonus > 0) this.recordCashGain(bonus);
+        this.world.stats.stallsRescued = (this.world.stats.stallsRescued || 0) + 1;
+      }
+    }
+
     // 3) Proximity cargo pickup / filtered delivery on cadence
     if (f.transferCooldown > 0) return;
 
@@ -408,6 +530,8 @@ export class MobileSimulation {
       return;
     }
 
+    const totalMult = this.getTotalPayoutMultiplier();
+
     // Truck Bays (filtered: only matching letter slots leave Foreman's back!)
     if (f.stack.length > 0) {
       for (let i = 0; i < this.world.truckBays.length; i += 1) {
@@ -420,7 +544,7 @@ export class MobileSimulation {
             const reward = this.world.deliverToTruckBay(bay, item, (e) => {
               if (e.type === 'truck_dispatched' && !e.early) this.incrementStreak();
               this.emitEvent(e);
-            }, this.streakMultiplier);
+            }, totalMult);
             if (reward > 0) {
               this.recordCashGain(reward);
               if (item.kind === 'TEU') this.recordFlagshipTeu(item.letter);
@@ -443,7 +567,7 @@ export class MobileSimulation {
           const reward = this.world.deliverToRail(item, (e) => {
             if (e.type === 'train_dispatched' && !e.early) this.incrementStreak();
             this.emitEvent(e);
-          }, this.streakMultiplier);
+          }, totalMult);
           if (reward > 0) {
             this.recordCashGain(reward);
             this.recordFlagshipTeu(item.letter);
@@ -519,6 +643,7 @@ export class MobileSimulation {
     let best = null;
     let bestDist = Infinity;
 
+    const totalMult = this.getTotalPayoutMultiplier();
     for (let i = 0; i < this.world.truckBays.length; i += 1) {
       const bay = this.world.truckBays[i];
       if (!bay.unlocked || !bay.order) continue;
@@ -535,8 +660,8 @@ export class MobileSimulation {
             label: `Bay ${bay.id + 1}`,
             filled: prev.filled,
             total: prev.total,
-            earlyBonus: Math.round(prev.earlyBonus * this.streakMultiplier),
-            fullBonus: Math.round(prev.fullBonus * this.streakMultiplier),
+            earlyBonus: Math.round(prev.earlyBonus * totalMult),
+            fullBonus: Math.round(prev.fullBonus * totalMult),
           };
         }
       }
@@ -552,8 +677,8 @@ export class MobileSimulation {
           label: 'Train',
           filled: prev.filled,
           total: prev.total,
-          earlyBonus: Math.round(prev.earlyBonus * this.streakMultiplier),
-          fullBonus: Math.round(prev.fullBonus * this.streakMultiplier),
+          earlyBonus: Math.round(prev.earlyBonus * totalMult),
+          fullBonus: Math.round(prev.fullBonus * totalMult),
         };
       }
     }
@@ -564,9 +689,10 @@ export class MobileSimulation {
     const target = this.getNearestLaunchableBay();
     if (!target) return null;
     const emit = (e) => this.emitEvent(e);
+    const totalMult = this.getTotalPayoutMultiplier();
     const res = target.type === 'RAIL'
-      ? this.world.launchRailTrainEarly(emit, this.streakMultiplier)
-      : this.world.launchTruckBayEarly(target.id, emit, this.streakMultiplier);
+      ? this.world.launchRailTrainEarly(emit, totalMult)
+      : this.world.launchTruckBayEarly(target.id, emit, totalMult);
     if (res.ok && res.payout > 0) {
       this.recordCashGain(res.payout);
     }
@@ -676,9 +802,11 @@ export class MobileSimulation {
       this.overclockTimer = Math.max(0, this.overclockTimer - dt);
     }
     const ocActive = this.overclockTimer > 0;
-    this.foreman.speedMultiplier = ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_FOREMAN_MULT : 1;
+    const bpSpeedMult = this.getSpeedBlueprintMult();
+    const totalPayoutMult = this.getTotalPayoutMultiplier();
+    this.foreman.speedMultiplier = (ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_FOREMAN_MULT : 1) * bpSpeedMult;
     const craneMult = ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_CRANE_MULT : 1;
-    const fleetMult = ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_FLEET_MULT : 1;
+    const fleetMult = (ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_FLEET_MULT : 1) * bpSpeedMult;
 
     this.roadNetwork.beginStep(dt);
     this.foreman.update(dt, this.world, this.roadNetwork);
@@ -688,6 +816,8 @@ export class MobileSimulation {
       if (e.type === 'item_loaded') {
         if (e.amount > 0) this.recordCashGain(e.amount);
         if (e.kind === 'TEU') this.recordFlagshipTeu(e.letter);
+      } else if (e.type === 'wrench_rescue' && !e.byForeman && e.bonus > 0) {
+        this.recordCashGain(e.bonus);
       } else if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
         this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
         if (!e.early) this.incrementStreak();
@@ -701,7 +831,7 @@ export class MobileSimulation {
       }
       this.emitEvent(e);
     }, craneMult);
-    this.world.updateConveyor(dt, handleDeliveryEvent, craneMult, this.streakMultiplier);
+    this.world.updateConveyor(dt, handleDeliveryEvent, craneMult, totalPayoutMult);
     const vipPenalty = this.world.updateVipTimers(dt, (e) => this.emitEvent(e));
 
     if (this.world.autoBankUnlocked) {
@@ -716,7 +846,7 @@ export class MobileSimulation {
       }
     }
 
-    this.fleet.update(dt, this.world, this.roadNetwork, handleDeliveryEvent, fleetMult, this.streakMultiplier);
+    this.fleet.update(dt, this.world, this.roadNetwork, handleDeliveryEvent, fleetMult, totalPayoutMult);
 
     const drain = demurrageDrain + vipPenalty;
     if (drain > 0) {
@@ -755,6 +885,8 @@ export class MobileSimulation {
       time: this.time,
       cash: this.cash,
       act: this.act,
+      portIndex: this.portIndex,
+      blueprints: { ...this.blueprints },
       bankrupt: this.bankrupt,
       bailoutUsed: this.bailoutUsed,
       streak: this.streak,
@@ -778,6 +910,16 @@ export class MobileSimulation {
     this.seed = (data.seed || 1337) >>> 0;
     this.rng = mulberry32(this.seed);
     this.time = Number.isFinite(data.time) ? data.time : 0;
+    this.portIndex = Number.isFinite(data.portIndex) && data.portIndex >= 1 ? data.portIndex : 1;
+    const bp = data.blueprints || {};
+    this.blueprints = {
+      points: Number.isFinite(bp.points) ? bp.points : 0,
+      totalEarned: Number.isFinite(bp.totalEarned) ? bp.totalEarned : 0,
+      speedLv: Number.isFinite(bp.speedLv) ? bp.speedLv : 0,
+      packLv: Number.isFinite(bp.packLv) ? bp.packLv : 0,
+      payoutLv: Number.isFinite(bp.payoutLv) ? bp.payoutLv : 0,
+    };
+    const charter = this.getPortCharter();
     this.cash = Number.isFinite(data.cash) ? data.cash : MOBILE_CONFIG.STARTING_CASH;
     this.act = data.act || 1;
     this.bankrupt = Boolean(data.bankrupt);
@@ -789,12 +931,15 @@ export class MobileSimulation {
     this.overclockDwell = 0;
     this.prioritySwitchDwell = { letter: null, dwell: 0, locked: false };
     this.overclockActivations = Number.isFinite(data.overclockActivations) ? data.overclockActivations : 0;
-    const fTarget = MOBILE_CONFIG.ENDGAME.FLAGSHIP_PER_LETTER;
+    const fTarget = (data.flagship && Number.isFinite(data.flagship.targetPerLetter))
+      ? data.flagship.targetPerLetter
+      : charter.perLetter;
     if (data.flagship) {
       this.flagship = {
         active: Boolean(data.flagship.active),
         completed: Boolean(data.flagship.completed),
         dismissed: Boolean(data.flagship.dismissed),
+        name: data.flagship.name || charter.flagship,
         targetPerLetter: fTarget,
         delivered: {
           S: (data.flagship.delivered && data.flagship.delivered.S) || 0,
@@ -803,7 +948,7 @@ export class MobileSimulation {
           Z: (data.flagship.delivered && data.flagship.delivered.Z) || 0,
         },
         totalDelivered: data.flagship.totalDelivered || 0,
-        totalTarget: fTarget * 4,
+        totalTarget: Number.isFinite(data.flagship.totalTarget) ? data.flagship.totalTarget : fTarget * 4,
         completedAtTime: data.flagship.completedAtTime || null,
         peakTeuPerMin: data.flagship.peakTeuPerMin || 0,
       };
@@ -813,6 +958,7 @@ export class MobileSimulation {
     this.world.loadFromJSON(data.world);
     this.world.rng = this.rng;
     this.fleet.loadFromJSON(data.fleet);
+    this.applyBlueprintBonuses();
     this.events = [];
     this.cashWindow = [];
     this.unitWindow = [];

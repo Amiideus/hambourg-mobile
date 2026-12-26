@@ -24,6 +24,7 @@ export class PortWorld {
     this.priorityLetter = null;
     this.conveyorUnlocked = false;
     this.conveyorAccum = 0;
+    this.towRigUnlocked = false;
     this.shipSpawnTimer = 1.0;
     this.leftoverPackTimer = 0;
 
@@ -80,6 +81,7 @@ export class PortWorld {
       demurragePaid: 0,
       cratesPacked: 0,
       conveyorMoved: 0,
+      stallsRescued: 0,
     };
 
     // Starter orders + docked ship + starter crates for instant first-5s action
@@ -823,6 +825,7 @@ export class PortWorld {
       priorityLetter: this.priorityLetter,
       conveyorUnlocked: this.conveyorUnlocked,
       conveyorAccum: this.conveyorAccum,
+      towRigUnlocked: this.towRigUnlocked,
       shipSpawnTimer: this.shipSpawnTimer,
       berths: this.berths.map((b) => ({
         ...b,
@@ -863,6 +866,7 @@ export class PortWorld {
     this.priorityLetter = MOBILE_CONFIG.CARGO_KEYS.includes(data.priorityLetter) ? data.priorityLetter : null;
     this.conveyorUnlocked = Boolean(data.conveyorUnlocked);
     this.conveyorAccum = Number.isFinite(data.conveyorAccum) ? data.conveyorAccum : 0;
+    this.towRigUnlocked = Boolean(data.towRigUnlocked);
     this.shipSpawnTimer = Number.isFinite(data.shipSpawnTimer) ? data.shipSpawnTimer : 1.0;
     this.berths = (data.berths || []).map((b) => ({
       ...b,

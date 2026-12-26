@@ -119,6 +119,20 @@ export class SoundFX {
         } else {
           this.playTone(330, 0.1, 'sine', 0.05, 220, 0);
         }
+      } else if (e.type === 'unit_stalled') {
+        this.playTone(250, 0.11, 'square', 0.03, 210, 0);
+        this.playTone(190, 0.14, 'square', 0.03, 150, 0.12);
+      } else if (e.type === 'wrench_rescue') {
+        this.playTone(540, 0.07, 'triangle', 0.07, 760, 0);
+        this.playTone(680, 0.18, 'sawtooth', 0.045, 1180, 0.06);
+      } else if (e.type === 'blueprint_spent') {
+        this.playTone(523, 0.09, 'triangle', 0.07, 523, 0);
+        this.playTone(659, 0.1, 'triangle', 0.07, 659, 0.07);
+        this.playTone(1046, 0.22, 'sine', 0.08, 1318, 0.14);
+      } else if (e.type === 'port_chartered') {
+        this.playTone(196, 0.3, 'sawtooth', 0.035, 196, 0);
+        this.playTone(523, 0.15, 'triangle', 0.08, 659, 0.12);
+        this.playTone(784, 0.32, 'triangle', 0.09, 1046, 0.24);
       } else if (e.type === 'flagship_complete') {
         this.playTone(523, 0.14, 'triangle', 0.08, 523, 0);
         this.playTone(659, 0.14, 'triangle', 0.08, 659, 0.1);
