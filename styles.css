@@ -336,6 +336,64 @@ html, body {
   color: #FFF9EB;
 }
 
+.alert-chip.alert-build {
+  background: rgba(15, 118, 110, 0.94);
+  border-color: #6EE7B7;
+  color: #F4F1DE;
+}
+
+.contract-pill {
+  position: fixed;
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 68px);
+  z-index: 19;
+  pointer-events: none;
+  min-width: 178px;
+  max-width: 248px;
+  padding: 6px 10px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.contract-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.contract-title {
+  color: #F4F1DE;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contract-prog {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: #F4D35E;
+  white-space: nowrap;
+}
+
+.contract-track {
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(244, 241, 222, 0.14);
+  overflow: hidden;
+}
+
+.contract-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #2EC4B6 0%, #F4D35E 100%);
+  transition: width 0.25s ease;
+}
+
 .bp-box {
   background: rgba(15, 29, 43, 0.65);
   border: 1px solid rgba(244, 211, 94, 0.28);

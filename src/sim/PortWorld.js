@@ -82,6 +82,8 @@ export class PortWorld {
       cratesPacked: 0,
       conveyorMoved: 0,
       stallsRescued: 0,
+      warehouseSorted: 0,
+      teuDelivered: 0,
     };
 
     // Starter orders + docked ship + starter crates for instant first-5s action
@@ -275,6 +277,7 @@ export class PortWorld {
       : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
     if (!bin || bin.length >= cap) return false;
     bin.push(item);
+    this.stats.warehouseSorted = (this.stats.warehouseSorted || 0) + 1;
     return true;
   }
 
@@ -330,6 +333,7 @@ export class PortWorld {
     if (filledCount === 0) return 0;
 
     const loadCenter = rectCenter(MOBILE_CONFIG.TRUCK_BAYS[bay.id].loadingPad);
+    if (item.kind === 'TEU') this.stats.teuDelivered = (this.stats.teuDelivered || 0) + 1;
     const instantReward = Math.round(filledCount * order.perUnit * payoutMult);
     emitEvent({
       type: 'item_loaded',
@@ -382,6 +386,7 @@ export class PortWorld {
 
     const totalMult = payoutMult * (train.expressMultiplier || 1);
     const loadCenter = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.loadingPad);
+    this.stats.teuDelivered = (this.stats.teuDelivered || 0) + 1;
     const instantReward = Math.round(train.perUnit * totalMult);
     emitEvent({
       type: 'item_loaded',

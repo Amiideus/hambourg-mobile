@@ -113,6 +113,11 @@ export class MobileRenderer {
         if (camera && camera.shake) camera.shake(4.5, 0.16);
         const label = e.byForeman ? `🔧 NITRO 1.5× +$${e.bonus}` : `🚛 TOW +$${e.bonus}`;
         this.spawnPopup(e.x, e.y - 28, label, '#6EE7B7', 1.2);
+      } else if (e.type === 'contract_complete') {
+        this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 14, maxR: 130, alpha: 1 });
+        this.spawnSparks(sim.foreman.x, sim.foreman.y, '#F4D35E', 12);
+        if (camera && camera.shake) camera.shake(4.5, 0.18);
+        this.spawnPopup(sim.foreman.x, sim.foreman.y - 46, `📋 +$${e.reward}!`, '#F4D35E', 1.22);
       } else if (e.type === 'port_chartered') {
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
         this.spawnSparks(sim.foreman.x, sim.foreman.y, '#F4D35E', 16);
@@ -485,15 +490,42 @@ export class MobileRenderer {
       // Winch / Gantry crane
       if (berth.hasWinch || berth.hasGantry) {
         const trolleyOffset = Math.sin(this.cranePhases[i]) * 26;
+        const tx = sp.x + sp.w * 0.5 + trolleyOffset;
         ctx.fillStyle = berth.hasGantry ? '#D97706' : '#475569';
         ctx.fillRect(sp.x - 4, MOBILE_CONFIG.WATER_LINE_Y - 14, sp.w + 8, berth.hasGantry ? 12 : 8);
         ctx.fillStyle = '#F4D35E';
-        ctx.fillRect(sp.x + sp.w * 0.5 + trolleyOffset - 10, MOBILE_CONFIG.WATER_LINE_Y - 19, 20, 20);
+        ctx.fillRect(tx - 10, MOBILE_CONFIG.WATER_LINE_Y - 19, 20, 20);
+        if (berth.ship && !berth.ship.unloadingStalled && berth.ship.hold.length > 0) {
+          const topItem = berth.ship.hold[berth.ship.hold.length - 1];
+          const ct = MOBILE_CONFIG.CARGO_TYPES[topItem.letter] || MOBILE_CONFIG.CARGO_TYPES.S;
+          ctx.fillStyle = ct.bg;
+          ctx.fillRect(tx - 4, MOBILE_CONFIG.WATER_LINE_Y + 3, 8, 7);
+          ctx.strokeStyle = ct.border;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx - 4, MOBILE_CONFIG.WATER_LINE_Y + 3, 8, 7);
+        }
       }
 
-      // Docked ship
+      // Docked ship (subtle water bob + arrival wake lines)
       if (berth.ship) {
-        this.drawShip(ctx, berth.ship, cfg.shipPos.x + (this.berthShipOffsetX[i] || 0), cfg.shipPos.y);
+        const offX = this.berthShipOffsetX[i] || 0;
+        const shipX = cfg.shipPos.x + offX;
+        const bobY = Math.sin(this.time * 2.1 + i * 1.3) * 1.5;
+        if (offX < -2) {
+          const wakeAlpha = Math.min(0.45, Math.abs(offX) / 90);
+          ctx.save();
+          ctx.strokeStyle = `rgba(224, 247, 250, ${wakeAlpha})`;
+          ctx.lineWidth = 2.5;
+          const sternX = shipX - (berth.ship.type === 'GIANT_SHIP' ? 118 : 82);
+          ctx.beginPath();
+          ctx.moveTo(sternX, cfg.shipPos.y + bobY - 4);
+          ctx.lineTo(sternX - 38, cfg.shipPos.y + bobY - 20);
+          ctx.moveTo(sternX, cfg.shipPos.y + bobY + 4);
+          ctx.lineTo(sternX - 38, cfg.shipPos.y + bobY + 20);
+          ctx.stroke();
+          ctx.restore();
+        }
+        this.drawShip(ctx, berth.ship, shipX, cfg.shipPos.y + bobY);
       }
     }
   }
@@ -1517,6 +1549,20 @@ export class MobileRenderer {
     if (sim.world.railUnlocked && sim.world.railTrain && sim.world.railTrain.isGoldenExpress) {
       const rp = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.loadingPad);
       targets.push({ x: rp.x, y: rp.y, label: '⚡ EXPRESS', bg: '#D97706', fg: '#14213D', border: '#F4D35E' });
+    }
+    if (targets.length < 2 && sim.getRecommendedAffordablePad) {
+      const recPad = sim.getRecommendedAffordablePad();
+      if (recPad) {
+        const rem = Math.max(0, Math.ceil(sim.world.getCurrentPadCost(recPad) - recPad.paid));
+        targets.push({
+          x: recPad.x + recPad.w * 0.5,
+          y: recPad.y + recPad.h * 0.5,
+          label: `⬆ $${rem}`,
+          bg: '#0F766E',
+          fg: '#F4F1DE',
+          border: '#6EE7B7',
+        });
+      }
     }
     if (targets.length === 0) return;
 

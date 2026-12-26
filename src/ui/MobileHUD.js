@@ -29,6 +29,7 @@ export class MobileHUD {
     this.lastStackSig = '';
     this.toastTimer = null;
     this.lastIsNewRecord = false;
+    this.displayedCash = sim.cash;
     this.records = this.loadRecords();
 
     this.elCash = document.getElementById('hud-cash-value');
@@ -48,6 +49,10 @@ export class MobileHUD {
     this.elToast = document.getElementById('hud-toast');
     this.elToastTitle = document.getElementById('toast-title');
     this.elToastSub = document.getElementById('toast-sub');
+    this.elContract = document.getElementById('hud-contract');
+    this.elContractTitle = document.getElementById('contract-title');
+    this.elContractProg = document.getElementById('contract-prog');
+    this.elContractFill = document.getElementById('contract-fill');
     this.elStackPill = document.getElementById('hud-stack-pill');
     this.elStackPips = document.getElementById('hud-stack-pips');
     this.elStackCount = document.getElementById('hud-stack-count');
@@ -86,6 +91,10 @@ export class MobileHUD {
 
     this.bind();
     this.syncSoundIcon();
+  }
+
+  snapCash() {
+    this.displayedCash = this.sim.cash;
   }
 
   loadRecords() {
@@ -159,6 +168,8 @@ export class MobileHUD {
       if (e.type === 'act_up') {
         const meta = ACT_TOASTS[e.act];
         if (meta) this.showToast(meta.title, meta.sub, meta.tone, 3800);
+      } else if (e.type === 'contract_complete') {
+        this.showToast('📋 CONTRACT COMPLETE!', `${e.title} · +$${e.reward}`, 'teal', 3000);
       } else if (e.type === 'express_train_arrived') {
         this.showToast('⚡ GOLDEN EXPRESS!', '45s countdown · 2.5× Rail payouts', 'gold', 3400);
       } else if (e.type === 'ship_docked' && e.skewLetter) {
@@ -379,6 +390,18 @@ export class MobileHUD {
       const c = rectCenter(congSeg);
       alerts.push({ id: `cong_${congSeg.id}`, cls: 'alert-congestion', text: 'Traffic Jam', x: c.x, y: c.y });
     }
+    // Smart next affordable upgrade shortcut (lowest priority)
+    const recPad = this.sim.getRecommendedAffordablePad();
+    if (recPad) {
+      const rem = Math.max(0, Math.ceil(this.sim.world.getCurrentPadCost(recPad) - recPad.paid));
+      alerts.push({
+        id: `build_${recPad.id}`,
+        cls: 'alert-build',
+        text: `⬆ ${recPad.label} ($${rem})`,
+        x: recPad.x + recPad.w * 0.5,
+        y: recPad.y + recPad.h * 0.5,
+      });
+    }
     return alerts.slice(0, 3);
   }
 
@@ -426,13 +449,30 @@ export class MobileHUD {
     this.lastUpdate = nowMs;
 
     const charter = this.sim.getPortCharter();
-    const cashInt = Math.round(this.sim.cash);
+    const diffCash = this.sim.cash - this.displayedCash;
+    if (Math.abs(diffCash) < 2) {
+      this.displayedCash = this.sim.cash;
+    } else {
+      this.displayedCash += diffCash * 0.42;
+    }
+    const cashInt = Math.round(this.displayedCash);
     this.elCash.textContent = cashInt < 0 ? `-$${Math.abs(cashInt)}` : `$${cashInt.toLocaleString('en-US')}`;
-    this.elCash.classList.toggle('negative', cashInt < 0);
+    this.elCash.classList.toggle('negative', this.sim.cash < 0);
     const actText = ACT_LABELS[this.sim.act] || ACT_LABELS[1];
     this.elAct.textContent = this.sim.portIndex > 1
       ? `${charter.city.toUpperCase()} · ACT ${['I', 'II', 'III', 'IV'][this.sim.act - 1] || this.sim.act}`
       : actText;
+
+    // Passive Rotating Harbor Contract pill
+    const ct = this.sim.contract;
+    if (this.elContract) {
+      this.elContract.classList.toggle('hidden', !ct);
+      if (ct) {
+        this.elContractTitle.textContent = `📋 ${ct.title}`;
+        this.elContractProg.textContent = `${ct.progress}/${ct.target} · +$${ct.reward}`;
+        this.elContractFill.style.width = `${Math.min(100, (ct.progress / Math.max(1, ct.target)) * 100)}%`;
+      }
+    }
 
     // Port Streak multiplier badge
     const showStreak = this.sim.streak > 0;

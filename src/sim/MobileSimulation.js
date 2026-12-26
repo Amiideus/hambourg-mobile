@@ -75,7 +75,82 @@ export class MobileSimulation {
     this.foreman = new Foreman();
     this.world = new PortWorld(this.rng);
     this.fleet = new FleetManager();
+    this.contractsCompleted = 0;
+    this.completedContractIds = [];
+    this.contract = null;
     this.applyBlueprintBonuses();
+    this.assignNextContract();
+  }
+
+  getContractMetricValue(metric) {
+    const s = this.world.stats;
+    if (metric === 'trucks') return s.trucksDispatched || 0;
+    if (metric === 'warehouse') return s.warehouseSorted || 0;
+    if (metric === 'streak') return this.streak || 0;
+    if (metric === 'teu') return s.teuDelivered || 0;
+    if (metric === 'overclock') return this.overclockActivations || 0;
+    if (metric === 'trains') return s.trainsDispatched || 0;
+    return 0;
+  }
+
+  assignNextContract() {
+    const all = MOBILE_CONFIG.ENDGAME.CONTRACTS;
+    let pick = all.find((c) => c.minAct <= this.act && !this.completedContractIds.includes(c.id)) || null;
+    if (!pick) {
+      const pool = this.act >= 4
+        ? all.filter((c) => c.id === 'c_train_1' || c.id === 'c_teu_25')
+        : this.act === 3
+          ? all.filter((c) => c.id === 'c_teu_10' || c.id === 'c_turbo_1')
+          : all.filter((c) => c.id === 'c_trucks_5' || c.id === 'c_wh_8');
+      pick = pool[this.contractsCompleted % pool.length] || all[0];
+    }
+    const baseline = pick.metric === 'streak' ? 0 : this.getContractMetricValue(pick.metric);
+    this.contract = {
+      id: pick.id,
+      title: pick.title,
+      metric: pick.metric,
+      target: pick.target,
+      baseline,
+      progress: pick.metric === 'streak' ? Math.min(pick.target, this.streak || 0) : 0,
+      reward: Math.round(pick.reward * this.getPortCharter().payoutMult),
+    };
+  }
+
+  updateContract() {
+    if (!this.contract) {
+      this.assignNextContract();
+      if (!this.contract) return;
+    }
+    const val = this.getContractMetricValue(this.contract.metric);
+    this.contract.progress = this.contract.metric === 'streak'
+      ? Math.min(this.contract.target, val)
+      : Math.min(this.contract.target, Math.max(0, val - this.contract.baseline));
+    if (this.contract.progress >= this.contract.target) {
+      const done = this.contract;
+      this.recordCashGain(done.reward);
+      this.contractsCompleted += 1;
+      if (!this.completedContractIds.includes(done.id)) {
+        this.completedContractIds.push(done.id);
+      }
+      this.emitEvent({
+        type: 'contract_complete',
+        id: done.id,
+        title: done.title,
+        reward: done.reward,
+      });
+      this.assignNextContract();
+    }
+  }
+
+  getRecommendedAffordablePad() {
+    const order = MOBILE_CONFIG.ENDGAME.UPGRADE_WAYFIND_ORDER;
+    for (let i = 0; i < order.length; i += 1) {
+      const pad = this.world.getPad(order[i]);
+      if (!pad || !this.world.isPadUnlocked(pad)) continue;
+      const rem = this.world.getCurrentPadCost(pad) - pad.paid;
+      if (this.cash >= rem) return pad;
+    }
+    return null;
   }
 
   getPortCharter(portIndex = this.portIndex || 1) {
@@ -764,6 +839,7 @@ export class MobileSimulation {
     }
     this.world.berths[1].ship = this.world.createShip('CRATE_SHIP');
     this.updateAct();
+    this.assignNextContract();
   }
 
   loadMobileMegaPort() {
@@ -797,6 +873,7 @@ export class MobileSimulation {
     }
     this.world.spawnRailTrain(28, true);
     this.updateAct();
+    this.assignNextContract();
   }
 
   step(dt = MOBILE_CONFIG.FIXED_DT) {
@@ -860,6 +937,8 @@ export class MobileSimulation {
       this.resetStreak();
     }
 
+    this.updateContract();
+
     if (this.cash < MOBILE_CONFIG.BANKRUPTCY_THRESHOLD) {
       this.bankrupt = true;
       this.emitEvent({ type: 'bankrupt', cash: this.cash });
@@ -891,6 +970,9 @@ export class MobileSimulation {
       act: this.act,
       portIndex: this.portIndex,
       blueprints: { ...this.blueprints },
+      contractsCompleted: this.contractsCompleted,
+      completedContractIds: this.completedContractIds.slice(),
+      contract: this.contract ? { ...this.contract } : null,
       bankrupt: this.bankrupt,
       bailoutUsed: this.bailoutUsed,
       streak: this.streak,
@@ -926,6 +1008,9 @@ export class MobileSimulation {
     const charter = this.getPortCharter();
     this.cash = Number.isFinite(data.cash) ? data.cash : MOBILE_CONFIG.STARTING_CASH;
     this.act = data.act || 1;
+    this.contractsCompleted = Number.isFinite(data.contractsCompleted) ? data.contractsCompleted : 0;
+    this.completedContractIds = Array.isArray(data.completedContractIds) ? data.completedContractIds.slice() : [];
+    this.contract = data.contract ? { ...data.contract } : null;
     this.bankrupt = Boolean(data.bankrupt);
     this.bailoutUsed = Boolean(data.bailoutUsed);
     this.streak = Number.isFinite(data.streak) ? data.streak : 0;
@@ -963,6 +1048,7 @@ export class MobileSimulation {
     this.world.rng = this.rng;
     this.fleet.loadFromJSON(data.fleet);
     this.applyBlueprintBonuses();
+    if (!this.contract) this.assignNextContract();
     this.events = [];
     this.cashWindow = [];
     this.unitWindow = [];

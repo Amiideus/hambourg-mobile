@@ -360,6 +360,22 @@ export const MOBILE_CONFIG = {
       { portIndex: 3, city: 'Antwerp', flagship: 'SS ANTWERP', perLetter: 45, payoutMult: 1.75, waterTop: '#16284F', waterMid: '#1E3A6E', waterLow: '#2A5092' },
       { portIndex: 4, city: 'Singapore', flagship: 'MV SINGAPORE', perLetter: 55, payoutMult: 2.2, waterTop: '#0F2E44', waterMid: '#164B6E', waterLow: '#1E6B94' },
     ],
+    UPGRADE_WAYFIND_ORDER: [
+      'pad_winch1', 'pad_porter1', 'pad_cap1', 'pad_warehouse', 'pad_bay3',
+      'pad_road_main', 'pad_berth2', 'pad_garage', 'pad_forklift2', 'pad_road_dual',
+      'pad_containers', 'pad_exo', 'pad_bay4', 'pad_yard_truck', 'pad_autobank',
+      'pad_rail', 'pad_berth3', 'pad_conveyor', 'pad_tow_rig', 'pad_porter2',
+    ],
+    CONTRACTS: [
+      { id: 'c_trucks_3', title: 'Dispatch 3 Trucks', metric: 'trucks', target: 3, minAct: 1, reward: 140 },
+      { id: 'c_wh_8', title: 'Sort 8 in Warehouse', metric: 'warehouse', target: 8, minAct: 2, reward: 220 },
+      { id: 'c_streak_3', title: 'Reach ×1.6 Streak', metric: 'streak', target: 3, minAct: 2, reward: 320 },
+      { id: 'c_trucks_5', title: 'Dispatch 5 Trucks', metric: 'trucks', target: 5, minAct: 2, reward: 380 },
+      { id: 'c_teu_10', title: 'Ship 10 Containers', metric: 'teu', target: 10, minAct: 3, reward: 750 },
+      { id: 'c_turbo_1', title: 'Trigger 2× Turbo', metric: 'overclock', target: 1, minAct: 3, reward: 650 },
+      { id: 'c_train_1', title: 'Dispatch 1 Train', metric: 'trains', target: 1, minAct: 4, reward: 1400 },
+      { id: 'c_teu_25', title: 'Ship 25 Containers', metric: 'teu', target: 25, minAct: 4, reward: 1600 },
+    ],
   },
 };
 

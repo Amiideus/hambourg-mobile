@@ -24,12 +24,14 @@ let fpsSmoothed = 60;
 let tickMsSmoothed = 0;
 
 // Restore saved port if present (v2 compact world)
+let restoredSave = false;
 try {
   const raw = window.localStorage.getItem(SAVE_KEY);
   if (raw) {
     const parsed = JSON.parse(raw);
     if (parsed && parsed.version === 2) {
       sim.loadFromJSON(parsed);
+      restoredSave = true;
     }
   }
 } catch {
@@ -84,6 +86,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
     clearRendererFX();
     camera.setOverview(false);
     camera.snapTo(sim.foreman.x, sim.foreman.y);
+    hud.snapCash();
     saveGame();
     hud.forceRefresh();
   },
@@ -94,6 +97,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
     clearRendererFX();
     camera.setOverview(name === 'MEGA');
     camera.snapTo(sim.foreman.x, sim.foreman.y);
+    hud.snapCash();
     saveGame();
     hud.forceRefresh();
   },
@@ -103,6 +107,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
     clearRendererFX();
     camera.setOverview(false);
     camera.snapTo(sim.foreman.x, sim.foreman.y);
+    hud.snapCash();
     try {
       window.localStorage.removeItem(SAVE_KEY);
     } catch {
@@ -111,6 +116,15 @@ const hud = new MobileHUD(sim, camera, sfx, {
     hud.forceRefresh();
   },
 });
+
+if (restoredSave && sim.time > 5) {
+  hud.showToast(
+    `⚓ WELCOME BACK · ${sim.getPortCharter().city.toUpperCase()}`,
+    `Act ${sim.act} · $${Math.round(sim.cash).toLocaleString('en-US')}`,
+    'teal',
+    3000
+  );
+}
 
 const controls = new TouchControls(canvas, camera, {
   onInteract: () => sfx.unlock(),
@@ -145,6 +159,7 @@ window.__HAMBOURG_MOBILE__ = {
     clearRendererFX();
     camera.setOverview(false);
     camera.snapTo(sim.foreman.x, sim.foreman.y);
+    hud.snapCash();
     hud.forceRefresh();
   },
 };
