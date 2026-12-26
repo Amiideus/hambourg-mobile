@@ -72,6 +72,18 @@ export class MobileRenderer {
       } else if (e.type === 'pad_unlocked') {
         this.shockwaves.push({ x: e.x, y: e.y, r: 16, maxR: 135, alpha: 1 });
         this.spawnPopup(e.x, e.y - 34, `${e.label}!`, '#F4D35E', 1.18);
+      } else if (e.type === 'overclock_started') {
+        this.shockwaves.push({ x: e.x, y: e.y, r: 20, maxR: 220, alpha: 1 });
+        this.spawnPopup(e.x, e.y - 38, '⚡ 2× TURBO!', '#2EC4B6', 1.28);
+      } else if (e.type === 'streak_lost') {
+        this.spawnPopup(sim.foreman.x, sim.foreman.y - 52, 'STREAK RESET', '#FF8A95', 1.1);
+      } else if (e.type === 'express_missed') {
+        const rp = MOBILE_CONFIG.RAIL_TERMINAL.loadingPad;
+        this.spawnPopup(rp.x + rp.w * 0.5, rp.y + 40, 'EXPRESS LEFT!', '#FF9F1C', 1.15);
+      } else if (e.type === 'flagship_complete') {
+        this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
+        this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 5, maxR: 190, alpha: 1 });
+        this.spawnPopup(sim.foreman.x, sim.foreman.y - 60, '★ SS HAMBURG! ★', '#F4D35E', 1.4);
       } else if (e.type === 'bailout') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 44, `LOAN +$${e.amount}`, '#6EE7B7', 1.2);
       }
@@ -747,11 +759,12 @@ export class MobileRenderer {
 
     // Loading & cash pads
     const lp = rt.loadingPad;
-    ctx.fillStyle = 'rgba(15, 29, 43, 0.65)';
+    const isGolden = Boolean(sim.world.railTrain && sim.world.railTrain.isGoldenExpress);
+    ctx.fillStyle = isGolden ? 'rgba(120, 53, 15, 0.55)' : 'rgba(15, 29, 43, 0.65)';
     drawRoundedRect(ctx, lp.x, lp.y, lp.w, lp.h, 8);
     ctx.fill();
-    ctx.strokeStyle = '#FF9F1C';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isGolden ? '#F4D35E' : '#FF9F1C';
+    ctx.lineWidth = isGolden ? 3.5 : 2;
     ctx.stroke();
 
     const cp = rt.cashPad;
@@ -776,10 +789,15 @@ export class MobileRenderer {
         else counts[train.slots[i].letter] += 1;
       }
 
-      // Locomotive
-      ctx.fillStyle = '#D97706';
+      // Locomotive (gold-trimmed when Golden Express!)
+      ctx.fillStyle = isGolden ? '#F4D35E' : '#D97706';
       drawRoundedRect(ctx, tr.x + 16, 404, tr.w - 32, 68, 10);
       ctx.fill();
+      if (isGolden) {
+        ctx.strokeStyle = '#B45309';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
       ctx.fillStyle = '#14213D';
       ctx.fillRect(tr.x + 26, 420, tr.w - 52, 18);
 
@@ -789,8 +807,8 @@ export class MobileRenderer {
         ctx.fillStyle = '#1E293B';
         drawRoundedRect(ctx, tr.x + 18, wy, tr.w - 36, 92, 6);
         ctx.fill();
-        ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = isGolden ? '#F4D35E' : '#94A3B8';
+        ctx.lineWidth = isGolden ? 2.5 : 2;
         ctx.stroke();
         const L = MOBILE_CONFIG.CARGO_KEYS[wIdx];
         const ct = MOBILE_CONFIG.CARGO_TYPES[L];
@@ -804,7 +822,7 @@ export class MobileRenderer {
         ctx.fillText(`${L}:${counts[L]}`, tr.x + tr.w * 0.5, wy + 46);
       }
 
-      // Progress pill on loading pad
+      // Progress pill & Golden Express countdown
       ctx.fillStyle = '#F4D35E';
       ctx.font = '800 13px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
@@ -812,7 +830,62 @@ export class MobileRenderer {
       ctx.fillStyle = '#F4F1DE';
       ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
       ctx.fillText('TEU', lp.x + lp.w * 0.5, lp.y + lp.h * 0.5 + 16);
+
+      if (isGolden) {
+        ctx.fillStyle = '#0F1D2B';
+        drawRoundedRect(ctx, tr.x + 8, 376, tr.w - 16, 22, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#F4D35E';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = '#F4D35E';
+        ctx.font = '800 10px "JetBrains Mono", monospace';
+        ctx.fillText(`⚡ ${Math.ceil(train.expressTimer)}s · 2.5×`, tr.x + tr.w * 0.5, 387);
+      }
     }
+  }
+
+  drawOverclockBeacon(ctx, sim) {
+    if (sim.act < 3) return;
+    const oc = MOBILE_CONFIG.ENDGAME.OVERCLOCK_PAD;
+    const active = sim.overclockTimer > 0;
+    const cost = MOBILE_CONFIG.ENDGAME.OVERCLOCK_COST;
+    const canAfford = sim.cash >= cost;
+    const pulse = (active || canAfford) ? (0.85 + Math.sin(this.time * 7) * 0.15) : 1;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    drawRoundedRect(ctx, oc.x + 2, oc.y + 4, oc.w, oc.h, 12);
+    ctx.fill();
+
+    ctx.fillStyle = active ? '#0D9488' : canAfford ? '#113A3B' : '#14213D';
+    drawRoundedRect(ctx, oc.x, oc.y, oc.w, oc.h, 12);
+    ctx.fill();
+    ctx.strokeStyle = active ? `rgba(244, 211, 94, ${pulse})` : canAfford ? `rgba(46, 196, 182, ${pulse})` : 'rgba(244, 241, 222, 0.35)';
+    ctx.lineWidth = (active || canAfford) ? 3 : 2;
+    ctx.stroke();
+
+    if (active) {
+      const p = Math.max(0, Math.min(1, sim.overclockTimer / MOBILE_CONFIG.ENDGAME.OVERCLOCK_DURATION));
+      ctx.fillStyle = '#F4D35E';
+      drawRoundedRect(ctx, oc.x + 6, oc.y + oc.h - 11, (oc.w - 12) * p, 6, 3);
+      ctx.fill();
+    } else if (sim.overclockDwell > 0) {
+      const dp = Math.min(1, sim.overclockDwell / MOBILE_CONFIG.FOREMAN.padDwellDelay);
+      ctx.fillStyle = '#F4D35E';
+      drawRoundedRect(ctx, oc.x + 6, oc.y + oc.h - 11, (oc.w - 12) * dp, 6, 3);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = active ? '#0F1D2B' : '#F4F1DE';
+    ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('⚡ 2× TURBO', oc.x + oc.w * 0.5, oc.y + 20);
+    ctx.fillStyle = active ? '#FFFFFF' : canAfford ? '#6EE7B7' : '#F4D35E';
+    ctx.font = '800 14px "JetBrains Mono", monospace';
+    ctx.fillText(active ? `${Math.ceil(sim.overclockTimer)}s` : `$${cost}`, oc.x + oc.w * 0.5, oc.y + 40);
+    ctx.restore();
   }
 
   drawUpgradePads(ctx, sim) {
@@ -862,6 +935,7 @@ export class MobileRenderer {
       ctx.fillText(`$${remaining}`, pad.x + pad.w * 0.5, pad.y + 40);
       ctx.restore();
     }
+    this.drawOverclockBeacon(ctx, sim);
   }
 
   drawCashBills(ctx, sim) {
@@ -999,8 +1073,18 @@ export class MobileRenderer {
   }
 
   drawFleet(ctx, sim) {
+    const turbo = sim.overclockTimer > 0;
     for (let i = 0; i < sim.fleet.units.length; i += 1) {
       const u = sim.fleet.units[i];
+      if (turbo && u.state !== 'IDLE') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(46, 196, 182, 0.72)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(u.x, u.y, u.kind === 'YARD_TRUCK' ? 24 : u.kind === 'FORKLIFT' ? 19 : 15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.save();
       ctx.translate(u.x, u.y);
       ctx.rotate(u.facingAngle);

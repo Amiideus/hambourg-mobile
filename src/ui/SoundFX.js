@@ -99,6 +99,19 @@ export class SoundFX {
         this.playTone(1318, 0.22, 'sine', 0.07, 1568, 0.08);
       } else if (e.type === 'vip_missed') {
         this.playTone(220, 0.2, 'square', 0.03, 140);
+      } else if (e.type === 'overclock_started') {
+        this.playTone(392, 0.14, 'sawtooth', 0.05, 784, 0);
+        this.playTone(587, 0.22, 'triangle', 0.07, 1175, 0.07);
+      } else if (e.type === 'streak_lost') {
+        this.playTone(210, 0.24, 'sawtooth', 0.04, 110, 0);
+      } else if (e.type === 'express_train_arrived') {
+        this.playTone(523, 0.14, 'triangle', 0.07, 523, 0);
+        this.playTone(659, 0.18, 'triangle', 0.07, 659, 0.12);
+      } else if (e.type === 'flagship_complete') {
+        this.playTone(523, 0.14, 'triangle', 0.08, 523, 0);
+        this.playTone(659, 0.14, 'triangle', 0.08, 659, 0.1);
+        this.playTone(784, 0.16, 'triangle', 0.09, 784, 0.2);
+        this.playTone(1046, 0.42, 'triangle', 0.1, 1046, 0.32);
       }
     }
   }

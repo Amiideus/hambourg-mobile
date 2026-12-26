@@ -451,16 +451,16 @@ export class FleetManager {
     return true;
   }
 
-  executeDeliver(unit, world, emitEvent) {
+  executeDeliver(unit, world, emitEvent, payoutMult = 1) {
     const t = unit.task;
     if (t) {
       for (let i = unit.stack.length - 1; i >= 0; i -= 1) {
         const item = unit.stack[i];
         let delivered = false;
         if (t.destType === 'RAIL') {
-          delivered = world.deliverToRail(item, emitEvent) > 0;
+          delivered = world.deliverToRail(item, emitEvent, payoutMult) > 0;
         } else if (t.destType === 'TRUCK') {
-          delivered = world.deliverToTruckBay(world.truckBays[t.destId], item, emitEvent) > 0;
+          delivered = world.deliverToTruckBay(world.truckBays[t.destId], item, emitEvent, payoutMult) > 0;
         } else if (t.destType === 'WAREHOUSE') {
           delivered = world.depositIntoWarehouse(item);
         }
@@ -481,7 +481,7 @@ export class FleetManager {
     unit.waypoints = [];
   }
 
-  update(dt, world, roadNetwork, emitEvent) {
+  update(dt, world, roadNetwork, emitEvent, speedMult = 1, payoutMult = 1) {
     let reserved = null;
     for (let i = 0; i < this.units.length; i += 1) {
       const unit = this.units[i];
@@ -499,7 +499,7 @@ export class FleetManager {
 
       if (unit.waypoints.length === 0) {
         if (unit.state === 'TO_PICKUP') this.executePickup(unit, world, roadNetwork);
-        else if (unit.state === 'TO_DELIVER') this.executeDeliver(unit, world, emitEvent);
+        else if (unit.state === 'TO_DELIVER') this.executeDeliver(unit, world, emitEvent, payoutMult);
         continue;
       }
 
@@ -514,7 +514,7 @@ export class FleetManager {
       const speedFactor = roadNetwork.getSpeedMultiplier(unit.x, unit.y, unit.kind, true);
       unit.lastSpeedFactor = speedFactor;
       const hasTeu = unit.stack.some((c) => c.kind === 'TEU');
-      const moveSpeed = cfg.speed * speedFactor * (hasTeu ? cfg.teuSpeedFactor : 1);
+      const moveSpeed = cfg.speed * speedFactor * (hasTeu ? cfg.teuSpeedFactor : 1) * speedMult;
       const step = moveSpeed * dt;
 
       if (dist <= step + 8) {
@@ -523,7 +523,7 @@ export class FleetManager {
         unit.waypoints.shift();
         if (unit.waypoints.length === 0) {
           if (unit.state === 'TO_PICKUP') this.executePickup(unit, world, roadNetwork);
-          else if (unit.state === 'TO_DELIVER') this.executeDeliver(unit, world, emitEvent);
+          else if (unit.state === 'TO_DELIVER') this.executeDeliver(unit, world, emitEvent, payoutMult);
         }
       } else {
         unit.x += (dx / dist) * step;

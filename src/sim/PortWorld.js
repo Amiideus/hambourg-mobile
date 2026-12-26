@@ -70,6 +70,8 @@ export class PortWorld {
       giantShipsServed: 0,
       trucksDispatched: 0,
       trainsDispatched: 0,
+      trainsSpawned: 0,
+      expressTrainsCompleted: 0,
       vipDelivered: 0,
       vipMissed: 0,
       demurragePaid: 0,
@@ -211,22 +213,32 @@ export class PortWorld {
     bay.respawnTimer = 0;
   }
 
-  spawnRailTrain(forcedSlotCount = null) {
+  spawnRailTrain(forcedSlotCount = null, forceGolden = false, emitEvent = null) {
     const pCfg = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN;
+    const eCfg = MOBILE_CONFIG.ENDGAME;
     const count = forcedSlotCount
       || pCfg.minSlots + Math.floor(this.rng() * (pCfg.maxSlots - pCfg.minSlots + 1));
     const slots = [];
     for (let i = 0; i < count; i += 1) {
       slots.push({ letter: MOBILE_CONFIG.CARGO_KEYS[Math.floor(this.rng() * 4)], filled: false });
     }
+    this.stats.trainsSpawned = (this.stats.trainsSpawned || 0) + 1;
+    const isGolden = forceGolden || (this.stats.trainsSpawned % eCfg.GOLDEN_EXPRESS_EVERY === 0);
     this.railTrain = {
       id: this.nextCargoId++,
       kind: 'TEU',
       perUnit: pCfg.perUnit,
       bonus: pCfg.bonus,
       slots,
+      isGoldenExpress: isGolden,
+      expressTimer: isGolden ? eCfg.GOLDEN_EXPRESS_TIME : 0,
+      expressMaxTimer: isGolden ? eCfg.GOLDEN_EXPRESS_TIME : 0,
+      expressMultiplier: isGolden ? eCfg.GOLDEN_EXPRESS_MULT : 1.0,
     };
     this.railRespawnTimer = 0;
+    if (isGolden && emitEvent) {
+      emitEvent({ type: 'express_train_arrived', slots: count });
+    }
   }
 
   returnCargoToBerthZero(item) {
@@ -256,27 +268,28 @@ export class PortWorld {
 
   getEarlyLaunchPreview(order) {
     if (!order) return { filled: 0, total: 0, earlyBonus: 0, fullBonus: 0 };
+    const mult = order.expressMultiplier || 1;
     const total = order.slots.length;
     let filled = 0;
     for (let i = 0; i < total; i += 1) {
       if (order.slots[i].filled) filled += 1;
     }
+    const scaledFull = Math.round(order.bonus * mult);
     if (filled >= total && total > 0) {
-      return { filled, total, earlyBonus: order.bonus, fullBonus: order.bonus };
+      return { filled, total, earlyBonus: scaledFull, fullBonus: scaledFull };
     }
     const earlyBonus = total > 0
-      ? Math.round(order.bonus * MOBILE_CONFIG.PAYOUTS.EARLY_LAUNCH_BONUS_FACTOR * (filled / total))
+      ? Math.round(scaledFull * MOBILE_CONFIG.PAYOUTS.EARLY_LAUNCH_BONUS_FACTOR * (filled / total))
       : 0;
-    return { filled, total, earlyBonus, fullBonus: order.bonus };
+    return { filled, total, earlyBonus, fullBonus: scaledFull };
   }
 
-  deliverToTruckBay(bay, item, emitEvent) {
+  deliverToTruckBay(bay, item, emitEvent, payoutMult = 1) {
     const order = bay.order;
     if (!order || !this.canOrderAccept(order, item)) return 0;
     if (order.kind === 'TEU' && item.kind !== 'TEU') return 0;
     let filledCount = 0;
     if (order.kind === 'CRATE' && item.kind === 'TEU') {
-      // A TEU satisfies every remaining slot of that letter on a small truck
       for (let i = 0; i < order.slots.length; i += 1) {
         if (!order.slots[i].filled && order.slots[i].letter === item.letter) {
           order.slots[i].filled = true;
@@ -295,12 +308,13 @@ export class PortWorld {
     if (filledCount === 0) return 0;
 
     const loadCenter = rectCenter(MOBILE_CONFIG.TRUCK_BAYS[bay.id].loadingPad);
-    const instantReward = filledCount * order.perUnit;
+    const instantReward = Math.round(filledCount * order.perUnit * payoutMult);
     emitEvent({
       type: 'item_loaded',
       amount: instantReward,
       bayId: bay.id,
       letter: item.letter,
+      kind: item.kind,
       x: loadCenter.x,
       y: loadCenter.y,
     });
@@ -309,13 +323,14 @@ export class PortWorld {
       this.stats.vipDelivered += 1;
       const padCfg = MOBILE_CONFIG.TRUCK_BAYS[bay.id].cashPad;
       const c = rectCenter(padCfg);
-      this.spawnCash(c.x, c.y, MOBILE_CONFIG.PAYOUTS.VIP_BONUS, `bay_${bay.id}`);
-      emitEvent({ type: 'vip_delivered', bonus: MOBILE_CONFIG.PAYOUTS.VIP_BONUS });
+      const vipAmt = Math.round(MOBILE_CONFIG.PAYOUTS.VIP_BONUS * payoutMult);
+      this.spawnCash(c.x, c.y, vipAmt, `bay_${bay.id}`);
+      emitEvent({ type: 'vip_delivered', bonus: vipAmt });
     }
 
     const done = order.slots.every((s) => s.filled);
     if (done) {
-      const bonus = order.bonus;
+      const bonus = Math.round(order.bonus * payoutMult);
       const padCfg = MOBILE_CONFIG.TRUCK_BAYS[bay.id].cashPad;
       const c = rectCenter(padCfg);
       this.spawnCash(c.x, c.y, bonus, `bay_${bay.id}`);
@@ -329,7 +344,7 @@ export class PortWorld {
     return instantReward;
   }
 
-  deliverToRail(item, emitEvent) {
+  deliverToRail(item, emitEvent, payoutMult = 1) {
     const train = this.railTrain;
     if (!train || !this.canOrderAccept(train, item)) return 0;
     if (item.kind !== 'TEU') return 0;
@@ -343,12 +358,14 @@ export class PortWorld {
     }
     if (!filled) return 0;
 
+    const totalMult = payoutMult * (train.expressMultiplier || 1);
     const loadCenter = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.loadingPad);
-    const instantReward = train.perUnit;
+    const instantReward = Math.round(train.perUnit * totalMult);
     emitEvent({
       type: 'item_loaded',
       amount: instantReward,
       letter: item.letter,
+      kind: 'TEU',
       x: loadCenter.x,
       y: loadCenter.y,
     });
@@ -356,44 +373,48 @@ export class PortWorld {
     if (item.vip) {
       this.stats.vipDelivered += 1;
       const c = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.cashPad);
-      this.spawnCash(c.x, c.y, MOBILE_CONFIG.PAYOUTS.VIP_BONUS, 'rail');
-      emitEvent({ type: 'vip_delivered', bonus: MOBILE_CONFIG.PAYOUTS.VIP_BONUS });
+      const vipAmt = Math.round(MOBILE_CONFIG.PAYOUTS.VIP_BONUS * payoutMult);
+      this.spawnCash(c.x, c.y, vipAmt, 'rail');
+      emitEvent({ type: 'vip_delivered', bonus: vipAmt });
     }
 
     if (train.slots.every((s) => s.filled)) {
-      const bonus = train.bonus;
+      const bonus = Math.round(train.bonus * totalMult);
       const c = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.cashPad);
       this.spawnCash(c.x, c.y, bonus, 'rail');
       this.stats.trainsDispatched += 1;
+      if (train.isGoldenExpress) this.stats.expressTrainsCompleted = (this.stats.expressTrainsCompleted || 0) + 1;
       this.railTrain = null;
       this.railRespawnTimer = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN.respawnSec;
-      emitEvent({ type: 'train_dispatched', amount: bonus, early: false });
+      emitEvent({ type: 'train_dispatched', amount: bonus, early: false, golden: Boolean(train.isGoldenExpress) });
     }
     return instantReward;
   }
 
-  launchTruckBayEarly(bayId, emitEvent) {
+  launchTruckBayEarly(bayId, emitEvent, payoutMult = 1) {
     const bay = this.truckBays[bayId];
     if (!bay || !bay.unlocked || !bay.order) return { ok: false, payout: 0, filled: 0, total: 0 };
     const preview = this.getEarlyLaunchPreview(bay.order);
+    const payout = Math.round(preview.earlyBonus * payoutMult);
     const isSemi = bay.order.isSemi;
     if (preview.filled > 0) this.stats.trucksDispatched += 1;
     bay.order = null;
     bay.respawnTimer = isSemi
       ? MOBILE_CONFIG.PAYOUTS.SEMI_TRUCK.respawnSec
       : MOBILE_CONFIG.PAYOUTS.PICKUP_TRUCK.respawnSec;
-    emitEvent({ type: 'truck_dispatched', bayId: bay.id, amount: preview.earlyBonus, early: true });
-    return { ok: true, payout: preview.earlyBonus, filled: preview.filled, total: preview.total };
+    emitEvent({ type: 'truck_dispatched', bayId: bay.id, amount: payout, early: true });
+    return { ok: true, payout, filled: preview.filled, total: preview.total };
   }
 
-  launchRailTrainEarly(emitEvent) {
+  launchRailTrainEarly(emitEvent, payoutMult = 1) {
     if (!this.railUnlocked || !this.railTrain) return { ok: false, payout: 0, filled: 0, total: 0 };
     const preview = this.getEarlyLaunchPreview(this.railTrain);
+    const payout = Math.round(preview.earlyBonus * payoutMult);
     if (preview.filled > 0) this.stats.trainsDispatched += 1;
     this.railTrain = null;
     this.railRespawnTimer = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN.respawnSec;
-    emitEvent({ type: 'train_dispatched', amount: preview.earlyBonus, early: true });
-    return { ok: true, payout: preview.earlyBonus, filled: preview.filled, total: preview.total };
+    emitEvent({ type: 'train_dispatched', amount: payout, early: true });
+    return { ok: true, payout, filled: preview.filled, total: preview.total };
   }
 
   spawnCash(x, y, amount, padId) {
@@ -551,7 +572,7 @@ export class PortWorld {
     return total;
   }
 
-  updateShipsAndBerths(dt, foreman, emitEvent) {
+  updateShipsAndBerths(dt, foreman, emitEvent, craneSpeedMult = 1) {
     const sCfg = MOBILE_CONFIG.SHIPS;
     const giantUnlocked = this.berths[2].unlocked && this.containerized;
     const isAct2 = !this.containerized && (this.berths[1].unlocked || this.warehouseUnlocked);
@@ -652,6 +673,7 @@ export class PortWorld {
           rate = bCfg.baseUnloadRate + (berth.hasWinch ? bCfg.winchRate : 0);
         }
         if (foremanHelping) rate += MOBILE_CONFIG.FOREMAN.gangplankBoostRate;
+        rate *= craneSpeedMult;
 
         berth.unloadAccum += rate * dt;
         while (berth.unloadAccum >= 1 && ship.hold.length > 0 && berth.staging.length < cap) {
@@ -682,10 +704,17 @@ export class PortWorld {
       if (bay.respawnTimer <= 0) this.spawnTruckOrder(bay);
     }
 
-    // Rail terminal respawns
-    if (this.railUnlocked && !this.railTrain) {
+    // Rail terminal timer & respawns (Golden Express departure whistle!)
+    if (this.railUnlocked && this.railTrain && this.railTrain.isGoldenExpress) {
+      this.railTrain.expressTimer -= dt;
+      if (this.railTrain.expressTimer <= 0) {
+        this.railTrain = null;
+        this.railRespawnTimer = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN.respawnSec;
+        emitEvent({ type: 'express_missed' });
+      }
+    } else if (this.railUnlocked && !this.railTrain) {
       this.railRespawnTimer -= dt;
-      if (this.railRespawnTimer <= 0) this.spawnRailTrain();
+      if (this.railRespawnTimer <= 0) this.spawnRailTrain(null, false, emitEvent);
     }
 
     // Warehouse container packing & leftover crate conversion

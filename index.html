@@ -28,6 +28,7 @@
       <div id="hud-cash-pill" class="hud-pill hud-cash">
         <div class="cash-row">
           <span id="hud-cash-value">$45</span>
+          <span id="hud-streak-badge" class="streak-badge hidden">×1.2</span>
         </div>
         <div id="hud-act-badge">ACT I · DOCKWORKER</div>
       </div>
@@ -61,6 +62,21 @@
       </nav>
     </header>
 
+    <!-- Slim Act IV Flagship Finale Tracker -->
+    <section id="hud-flagship" class="hud-pill flagship-bar hidden" aria-label="SS Hamburg flagship goal">
+      <div class="flagship-top">
+        <span class="flagship-title">★ SS HAMBURG</span>
+        <span id="flagship-total" class="flagship-total">0/100 TEU</span>
+      </div>
+      <div class="flagship-letters">
+        <span id="flagship-S" class="fl-chip fl-S">S 0/25</span>
+        <span id="flagship-F" class="fl-chip fl-F">F 0/25</span>
+        <span id="flagship-T" class="fl-chip fl-T">T 0/25</span>
+        <span id="flagship-Z" class="fl-chip fl-Z">Z 0/25</span>
+      </div>
+      <div class="flagship-track"><div id="flagship-fill" class="flagship-fill"></div></div>
+    </section>
+
     <!-- Dynamic Clickable Alerts -->
     <div id="hud-alerts" aria-live="polite"></div>
 
@@ -92,6 +108,21 @@
         <div class="modal-actions">
           <button id="btn-bailout" class="sheet-btn btn-accent" type="button">Emergency Port Loan (+$250)</button>
           <button id="btn-restart-bankrupt" class="sheet-btn btn-danger" type="button">Restart Port</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SS HAMBURG Victory Run Card -->
+    <div id="modal-victory" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+      <div class="modal-card victory-card">
+        <div class="modal-tag tag-gold">★ PORT MASTER ★</div>
+        <h2 id="victory-title">SS HAMBURG Dispatched!</h2>
+        <p id="victory-sub">100 TEU loaded across all four cargo classes.</p>
+        <div id="victory-stats" class="victory-stats"></div>
+        <div class="modal-actions">
+          <button id="btn-copy-score" class="sheet-btn btn-accent" type="button">Copy Share Score</button>
+          <button id="btn-continue-endless" class="sheet-btn" type="button">Continue Endless Mega-Port</button>
+          <button id="btn-victory-restart" class="sheet-btn btn-danger-outline" type="button">New Port</button>
         </div>
       </div>
     </div>

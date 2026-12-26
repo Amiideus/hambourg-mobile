@@ -21,7 +21,17 @@ export class MobileHUD {
     this.lastStackSig = '';
 
     this.elCash = document.getElementById('hud-cash-value');
+    this.elStreak = document.getElementById('hud-streak-badge');
     this.elAct = document.getElementById('hud-act-badge');
+    this.elFlagship = document.getElementById('hud-flagship');
+    this.elFlagTotal = document.getElementById('flagship-total');
+    this.elFlagFill = document.getElementById('flagship-fill');
+    this.elFlagLetters = {
+      S: document.getElementById('flagship-S'),
+      F: document.getElementById('flagship-F'),
+      T: document.getElementById('flagship-T'),
+      Z: document.getElementById('flagship-Z'),
+    };
     this.elAlerts = document.getElementById('hud-alerts');
     this.elStackPill = document.getElementById('hud-stack-pill');
     this.elStackPips = document.getElementById('hud-stack-pips');
@@ -40,11 +50,23 @@ export class MobileHUD {
     this.modalBankrupt = document.getElementById('modal-bankrupt');
     this.btnBailout = document.getElementById('btn-bailout');
     this.btnRestartBankrupt = document.getElementById('btn-restart-bankrupt');
+    this.modalVictory = document.getElementById('modal-victory');
+    this.elVictoryStats = document.getElementById('victory-stats');
+    this.btnCopyScore = document.getElementById('btn-copy-score');
+    this.btnContinueEndless = document.getElementById('btn-continue-endless');
+    this.btnVictoryRestart = document.getElementById('btn-victory-restart');
     this.elTelemetry = document.getElementById('hud-telemetry');
     this.speedButtons = Array.from(document.querySelectorAll('.btn-speed'));
+    this.lastVictoryRendered = false;
 
     this.bind();
     this.syncSoundIcon();
+  }
+
+  formatTime(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    const m = Math.floor(s / 60);
+    return `${m}:${String(s % 60).padStart(2, '0')}`;
   }
 
   bind() {
@@ -91,6 +113,29 @@ export class MobileHUD {
       this.modalBankrupt.classList.add('hidden');
     });
 
+    this.btnCopyScore.addEventListener('click', () => {
+      const fs = this.sim.flagship;
+      const steps = MOBILE_CONFIG.ENDGAME.STREAK_STEPS;
+      const peakMult = steps[Math.min(this.sim.peakStreak, steps.length - 1)];
+      const text = `🚢 Cleared Hambourg Mobile (SS HAMBURG 100 TEU) in ${this.formatTime(fs.completedAtTime || this.sim.time)} · Peak Streak ×${peakMult.toFixed(1)} · ${Math.round(fs.peakTeuPerMin)} TEU/m! Play: https://amiideus.github.io/hambourg-mobile/`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+      this.btnCopyScore.textContent = 'Copied!';
+      setTimeout(() => { this.btnCopyScore.textContent = 'Copy Share Score'; }, 1800);
+    });
+
+    this.btnContinueEndless.addEventListener('click', () => {
+      this.sim.flagship.dismissed = true;
+      this.modalVictory.classList.add('hidden');
+    });
+
+    this.btnVictoryRestart.addEventListener('click', () => {
+      this.modalVictory.classList.add('hidden');
+      this.lastVictoryRendered = false;
+      this.cb.onReset();
+    });
+
     this.speedButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const speed = Number(btn.dataset.speed) || 1;
@@ -100,10 +145,12 @@ export class MobileHUD {
     });
 
     document.getElementById('btn-preset-mid').addEventListener('click', () => {
+      this.lastVictoryRendered = false;
       this.cb.onLoadPreset('MID');
       this.toggleMenu(false);
     });
     document.getElementById('btn-preset-mega').addEventListener('click', () => {
+      this.lastVictoryRendered = false;
       this.cb.onLoadPreset('MEGA');
       this.toggleMenu(false);
     });
@@ -121,6 +168,7 @@ export class MobileHUD {
       this.toggleMenu(false);
     });
     document.getElementById('btn-new-game').addEventListener('click', () => {
+      this.lastVictoryRendered = false;
       this.cb.onReset();
       this.toggleMenu(false);
     });
@@ -144,6 +192,16 @@ export class MobileHUD {
 
   collectAlerts() {
     const alerts = [];
+    // Active Overclock Turbo timer
+    if (this.sim.overclockTimer > 0) {
+      const oc = MOBILE_CONFIG.ENDGAME.OVERCLOCK_PAD;
+      alerts.push({ id: 'turbo', cls: 'alert-turbo', text: `⚡ 2× TURBO ${Math.ceil(this.sim.overclockTimer)}s`, x: oc.x + oc.w * 0.5, y: oc.y + oc.h * 0.5 });
+    }
+    // Golden Express Train countdown
+    if (this.sim.world.railUnlocked && this.sim.world.railTrain && this.sim.world.railTrain.isGoldenExpress) {
+      const rp = MOBILE_CONFIG.RAIL_TERMINAL.loadingPad;
+      alerts.push({ id: 'express', cls: 'alert-express', text: `⚡ EXPRESS ${Math.ceil(this.sim.world.railTrain.expressTimer)}s · 2.5×`, x: rp.x + rp.w * 0.5, y: rp.y + rp.h * 0.5 });
+    }
     // Demurrage ships
     for (let i = 0; i < this.sim.world.berths.length; i += 1) {
       const b = this.sim.world.berths[i];
@@ -178,6 +236,27 @@ export class MobileHUD {
     this.elCash.textContent = cashInt < 0 ? `-$${Math.abs(cashInt)}` : `$${cashInt.toLocaleString('en-US')}`;
     this.elCash.classList.toggle('negative', cashInt < 0);
     this.elAct.textContent = ACT_LABELS[this.sim.act] || ACT_LABELS[1];
+
+    // Port Streak multiplier badge
+    const showStreak = this.sim.streak > 0;
+    this.elStreak.classList.toggle('hidden', !showStreak);
+    if (showStreak) {
+      this.elStreak.textContent = `×${this.sim.streakMultiplier.toFixed(1)}`;
+    }
+
+    // Slim SS HAMBURG flagship bar (Act IV)
+    const fs = this.sim.flagship;
+    const showFlag = fs.active && !fs.dismissed;
+    this.elFlagship.classList.toggle('hidden', !showFlag);
+    this.elAlerts.classList.toggle('with-flagship', showFlag);
+    if (showFlag) {
+      this.elFlagTotal.textContent = `${fs.totalDelivered}/${fs.totalTarget} TEU`;
+      this.elFlagFill.style.width = `${Math.min(100, (fs.totalDelivered / fs.totalTarget) * 100)}%`;
+      for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
+        const L = MOBILE_CONFIG.CARGO_KEYS[i];
+        this.elFlagLetters[L].textContent = `${L} ${fs.delivered[L]}/${fs.targetPerLetter}`;
+      }
+    }
 
     // Overview button sync
     this.btnOverview.classList.toggle('active', this.camera.overviewMode);
@@ -246,6 +325,21 @@ export class MobileHUD {
     this.modalBankrupt.classList.toggle('hidden', !this.sim.bankrupt);
     if (this.sim.bankrupt) {
       this.btnBailout.classList.toggle('hidden', this.sim.bailoutUsed);
+    }
+
+    // SS HAMBURG Victory Run Card
+    const showVictory = fs.completed && !fs.dismissed;
+    this.modalVictory.classList.toggle('hidden', !showVictory);
+    if (showVictory && !this.lastVictoryRendered) {
+      this.lastVictoryRendered = true;
+      const steps = MOBILE_CONFIG.ENDGAME.STREAK_STEPS;
+      const peakMult = steps[Math.min(this.sim.peakStreak, steps.length - 1)];
+      this.elVictoryStats.innerHTML = [
+        ['Clear Time', this.formatTime(fs.completedAtTime || this.sim.time)],
+        ['Peak Streak', `×${peakMult.toFixed(1)}`],
+        ['Peak TEU/m', `${Math.round(fs.peakTeuPerMin)}`],
+        ['Ships / Trains', `${this.sim.world.stats.shipsServed} / ${this.sim.world.stats.trainsDispatched}`],
+      ].map(([label, val]) => `<div class="v-stat"><div class="v-stat-label">${label}</div><div class="v-stat-val">${val}</div></div>`).join('');
     }
 
     // Telemetry line inside menu

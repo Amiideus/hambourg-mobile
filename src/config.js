@@ -301,6 +301,21 @@ export const MOBILE_CONFIG = {
     { id: 'pad_bay3', label: 'Truck Bay 3', x: 374, y: 834, w: 108, h: 62, cost: 220, prereq: 'pad_porter1' },
     { id: 'pad_bay4', label: 'Truck Bay 4', x: 536, y: 834, w: 108, h: 62, cost: 580, prereq: 'pad_bay3' },
   ],
+
+  ENDGAME: {
+    STREAK_STEPS: [1.0, 1.2, 1.4, 1.6, 2.0, 2.5, 3.0],
+    GOLDEN_EXPRESS_EVERY: 2,
+    GOLDEN_EXPRESS_TIME: 45,
+    GOLDEN_EXPRESS_MULT: 2.5,
+    OVERCLOCK_PAD: { x: 604, y: 738, w: 108, h: 62 },
+    OVERCLOCK_COST: 500,
+    OVERCLOCK_DURATION: 15,
+    OVERCLOCK_FLEET_MULT: 2.0,
+    OVERCLOCK_CRANE_MULT: 2.0,
+    OVERCLOCK_FOREMAN_MULT: 1.25,
+    FLAGSHIP_PER_LETTER: 25,
+    FLAGSHIP_TOTAL: 100,
+  },
 };
 
 export function rectContains(rect, x, y, margin = 0) {

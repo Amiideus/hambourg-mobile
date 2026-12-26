@@ -195,6 +195,84 @@ html, body {
   pointer-events: none;
 }
 
+#hud-alerts.with-flagship {
+  top: calc(env(safe-area-inset-top, 0px) + 144px);
+}
+
+.streak-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #F4D35E;
+  color: #14213D;
+}
+
+.flagship-bar {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 68px);
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  z-index: 19;
+  padding: 7px 11px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.flagship-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.flagship-title { color: #F4D35E; }
+.flagship-total {
+  font-family: var(--font-mono);
+  color: var(--hud-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.flagship-letters {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.fl-chip {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fl-S { background: rgba(232, 72, 85, 0.25); color: #FFBAC0; }
+.fl-F { background: rgba(244, 241, 222, 0.22); color: #F4F1DE; }
+.fl-T { background: rgba(46, 196, 182, 0.25); color: #99F6E4; }
+.fl-Z { background: rgba(255, 159, 28, 0.25); color: #FDE68A; }
+
+.flagship-track {
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(244, 241, 222, 0.14);
+  overflow: hidden;
+}
+
+.flagship-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #2EC4B6 0%, #F4D35E 100%);
+  transition: width 0.25s ease;
+}
+
 .alert-chip {
   pointer-events: auto;
   display: inline-flex;
@@ -228,6 +306,50 @@ html, body {
 
 .alert-chip.alert-congestion {
   background: rgba(180, 95, 6, 0.92);
+}
+
+.alert-chip.alert-express {
+  background: linear-gradient(180deg, #F4D35E 0%, #D97706 100%);
+  color: #14213D;
+}
+
+.alert-chip.alert-turbo {
+  background: linear-gradient(180deg, #2EC4B6 0%, #0D9488 100%);
+  color: #0F1D2B;
+}
+
+.tag-gold {
+  background: rgba(244, 211, 94, 0.22);
+  color: #F4D35E;
+}
+
+.victory-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.v-stat {
+  background: var(--sheet-surface);
+  border-radius: 12px;
+  padding: 9px 10px;
+}
+
+.v-stat-label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--hud-muted);
+}
+
+.v-stat-val {
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 700;
+  color: #F4D35E;
+  margin-top: 2px;
 }
 
 /* Bottom Safe-Area Thumb Bar */
