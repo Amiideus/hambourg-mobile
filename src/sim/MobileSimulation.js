@@ -385,6 +385,7 @@ export class MobileSimulation {
   }
 
   updateAct() {
+    const prevAct = this.act;
     if (this.world.railUnlocked || this.world.berths[2].unlocked) {
       this.act = 4;
       if (this.world.railUnlocked && this.world.berths[2].unlocked) {
@@ -396,6 +397,9 @@ export class MobileSimulation {
       this.act = 2;
     } else {
       this.act = 1;
+    }
+    if (this.act > prevAct) {
+      this.emitEvent({ type: 'act_up', act: this.act, prevAct });
     }
   }
 

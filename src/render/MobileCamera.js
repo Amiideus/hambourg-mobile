@@ -15,6 +15,19 @@ export class MobileCamera {
     this.pinchZoomFactor = 1.0;
     this.overviewMode = false;
     this.peekTarget = null;
+    this.shakeTimer = 0;
+    this.shakeDur = 0.2;
+    this.shakeMag = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
+  }
+
+  shake(mag = 6, dur = 0.22) {
+    if (mag >= this.shakeMag || this.shakeTimer <= 0) {
+      this.shakeMag = mag;
+      this.shakeDur = Math.max(0.05, dur);
+      this.shakeTimer = this.shakeDur;
+    }
   }
 
   resize(cssWidth, cssHeight, devicePixelRatio = 1) {
@@ -61,6 +74,21 @@ export class MobileCamera {
   }
 
   update(dt, sim, joystickActive = false) {
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      const ratio = this.shakeTimer / Math.max(0.01, this.shakeDur);
+      this.shakeX = Math.sin(this.shakeTimer * 95) * this.shakeMag * ratio;
+      this.shakeY = Math.cos(this.shakeTimer * 83) * this.shakeMag * ratio;
+      if (this.shakeTimer <= 0) {
+        this.shakeX = 0;
+        this.shakeY = 0;
+        this.shakeMag = 0;
+      }
+    } else {
+      this.shakeX = 0;
+      this.shakeY = 0;
+    }
+
     if (joystickActive && this.peekTarget) {
       this.peekTarget = null;
     }

@@ -444,6 +444,78 @@ html, body {
   text-overflow: ellipsis;
 }
 
+.career-strip {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #F4D35E;
+  text-align: center;
+  background: rgba(244, 211, 94, 0.1);
+  border: 1px solid rgba(244, 211, 94, 0.28);
+  border-radius: 10px;
+  padding: 6px 8px;
+  margin-bottom: 12px;
+}
+
+.record-badge {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #14213D;
+  background: linear-gradient(180deg, #F4D35E 0%, #D97706 100%);
+  margin: 0 0 10px;
+  box-shadow: 0 4px 14px rgba(244, 211, 94, 0.35);
+}
+
+.hud-toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 118px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  max-width: min(336px, calc(100vw - 28px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(12, 24, 37, 0.94);
+  border: 1.5px solid #F4D35E;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
+  text-align: center;
+  pointer-events: none;
+  animation: toast-in 0.22s ease-out;
+}
+
+.hud-toast.with-flagship {
+  top: calc(env(safe-area-inset-top, 0px) + 188px);
+}
+
+.hud-toast.toast-teal { border-color: #2EC4B6; }
+.hud-toast.toast-surge { border-color: #E84855; }
+
+.toast-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #F4D35E;
+}
+
+.hud-toast.toast-teal .toast-title { color: #6EE7B7; }
+.hud-toast.toast-surge .toast-title { color: #FF8A95; }
+
+.toast-sub {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #DCE6F1;
+  margin-top: 2px;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, -8px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
 .tag-gold {
   background: rgba(244, 211, 94, 0.22);
   color: #F4D35E;

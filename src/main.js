@@ -54,6 +54,17 @@ function resizeCanvas() {
   camera.resize(cssW, cssH, dpr);
 }
 
+function clearRendererFX() {
+  renderer.arcs.length = 0;
+  renderer.popups.length = 0;
+  renderer.shockwaves.length = 0;
+  renderer.beltParcels.length = 0;
+  renderer.sparks.length = 0;
+  renderer.baySlideY = [0, 0, 0, 0];
+  renderer.berthShipId = [null, null, null];
+  renderer.berthShipOffsetX = [0, 0, 0];
+}
+
 const hud = new MobileHUD(sim, camera, sfx, {
   onLaunchTruck: () => {
     sim.launchNearestBayEarly();
@@ -70,11 +81,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
   onCharterNext: () => {
     const chartered = sim.charterNextPort();
     if (!chartered) return;
-    renderer.arcs.length = 0;
-    renderer.popups.length = 0;
-    renderer.shockwaves.length = 0;
-    renderer.beltParcels.length = 0;
-    renderer.sparks.length = 0;
+    clearRendererFX();
     camera.setOverview(false);
     camera.snapTo(sim.foreman.x, sim.foreman.y);
     saveGame();
@@ -84,11 +91,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
     if (name === 'MID') sim.loadMobileMidGame();
     else if (name === 'MEGA') sim.loadMobileMegaPort();
     sim.drainEvents();
-    renderer.arcs.length = 0;
-    renderer.popups.length = 0;
-    renderer.shockwaves.length = 0;
-    renderer.beltParcels.length = 0;
-    renderer.sparks.length = 0;
+    clearRendererFX();
     camera.setOverview(name === 'MEGA');
     camera.snapTo(sim.foreman.x, sim.foreman.y);
     saveGame();
@@ -97,11 +100,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
   onReset: () => {
     sim.reset(1337);
     sim.drainEvents();
-    renderer.arcs.length = 0;
-    renderer.popups.length = 0;
-    renderer.shockwaves.length = 0;
-    renderer.beltParcels.length = 0;
-    renderer.sparks.length = 0;
+    clearRendererFX();
     camera.setOverview(false);
     camera.snapTo(sim.foreman.x, sim.foreman.y);
     try {
@@ -143,6 +142,7 @@ window.__HAMBOURG_MOBILE__ = {
   save: saveGame,
   reset: () => {
     sim.reset(1337);
+    clearRendererFX();
     camera.setOverview(false);
     camera.snapTo(sim.foreman.x, sim.foreman.y);
     hud.forceRefresh();
@@ -179,7 +179,8 @@ function frame(nowMs) {
 
   const events = sim.drainEvents();
   if (events.length > 0) {
-    renderer.ingestEvents(events, sim);
+    renderer.ingestEvents(events, sim, camera);
+    hud.ingestEvents(events);
     sfx.playEvents(events);
   }
 

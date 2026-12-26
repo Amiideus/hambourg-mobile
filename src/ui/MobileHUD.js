@@ -1,10 +1,18 @@
 import { MOBILE_CONFIG, rectCenter } from '../config.js';
 
+const RECORDS_KEY = 'hambourg_mobile_records_v1';
+
 const ACT_LABELS = {
   1: 'ACT I · DOCKWORKER',
   2: 'ACT II · YARD BOSS',
   3: 'ACT III · CONTAINER PORT',
   4: 'ACT IV · PORT MOGUL',
+};
+
+const ACT_TOASTS = {
+  2: { title: 'ACT II · YARD BOSS', sub: '4-Bin Sorting Warehouse active — hire Forklifts & pave lanes!', tone: 'teal' },
+  3: { title: 'ACT III · CONTAINER PORT', sub: '1 TEU = 6 crates! Unlock Freight Rail & Overclock Turbo.', tone: 'gold' },
+  4: { title: 'ACT IV · PORT MOGUL', sub: 'Giant Ships & Freight Rail unlocked — fill the Flagship!', tone: 'gold' },
 };
 
 /**
@@ -19,6 +27,9 @@ export class MobileHUD {
     this.lastUpdate = 0;
     this.lastAlertSig = '';
     this.lastStackSig = '';
+    this.toastTimer = null;
+    this.lastIsNewRecord = false;
+    this.records = this.loadRecords();
 
     this.elCash = document.getElementById('hud-cash-value');
     this.elStreak = document.getElementById('hud-streak-badge');
@@ -34,6 +45,9 @@ export class MobileHUD {
       Z: document.getElementById('flagship-Z'),
     };
     this.elAlerts = document.getElementById('hud-alerts');
+    this.elToast = document.getElementById('hud-toast');
+    this.elToastTitle = document.getElementById('toast-title');
+    this.elToastSub = document.getElementById('toast-sub');
     this.elStackPill = document.getElementById('hud-stack-pill');
     this.elStackPips = document.getElementById('hud-stack-pips');
     this.elStackCount = document.getElementById('hud-stack-count');
@@ -53,6 +67,7 @@ export class MobileHUD {
     this.btnRestartBankrupt = document.getElementById('btn-restart-bankrupt');
     this.modalVictory = document.getElementById('modal-victory');
     this.elVictoryTitle = document.getElementById('victory-title');
+    this.elVictoryRecord = document.getElementById('victory-record');
     this.elVictorySub = document.getElementById('victory-sub');
     this.elVictoryStats = document.getElementById('victory-stats');
     this.elVictoryBlueprints = document.getElementById('victory-blueprints');
@@ -63,6 +78,7 @@ export class MobileHUD {
     this.elSheetBpGroup = document.getElementById('sheet-blueprints-group');
     this.elSheetBlueprints = document.getElementById('sheet-blueprints');
     this.elRunStats = document.getElementById('sheet-run-stats');
+    this.elCareer = document.getElementById('sheet-career');
     this.elTelemetry = document.getElementById('hud-telemetry');
     this.speedButtons = Array.from(document.querySelectorAll('.btn-speed'));
     this.lastVictoryRendered = false;
@@ -70,6 +86,92 @@ export class MobileHUD {
 
     this.bind();
     this.syncSoundIcon();
+  }
+
+  loadRecords() {
+    try {
+      const raw = window.localStorage.getItem(RECORDS_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p && typeof p === 'object') {
+          return {
+            bestClearSec: Number.isFinite(p.bestClearSec) ? p.bestClearSec : null,
+            highestPort: Number.isFinite(p.highestPort) ? p.highestPort : 1,
+            bestStreakMult: Number.isFinite(p.bestStreakMult) ? p.bestStreakMult : 1.0,
+            bestTeuPerMin: Number.isFinite(p.bestTeuPerMin) ? p.bestTeuPerMin : 0,
+            flagshipsCleared: Number.isFinite(p.flagshipsCleared) ? p.flagshipsCleared : 0,
+          };
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { bestClearSec: null, highestPort: 1, bestStreakMult: 1.0, bestTeuPerMin: 0, flagshipsCleared: 0 };
+  }
+
+  saveRecords() {
+    try {
+      window.localStorage.setItem(RECORDS_KEY, JSON.stringify(this.records));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  recordFlagshipClear(sim) {
+    const r = this.records;
+    const clearSec = Math.max(1, Math.round(sim.flagship.completedAtTime || sim.time));
+    const steps = MOBILE_CONFIG.ENDGAME.STREAK_STEPS;
+    const peakMult = steps[Math.min(sim.peakStreak, steps.length - 1)];
+    const peakTeu = Math.round(sim.flagship.peakTeuPerMin || 0);
+    let isBest = false;
+    if (r.bestClearSec === null || clearSec < r.bestClearSec) {
+      r.bestClearSec = clearSec;
+      isBest = true;
+    }
+    if (sim.portIndex > r.highestPort) {
+      r.highestPort = sim.portIndex;
+      isBest = true;
+    }
+    if (peakMult > r.bestStreakMult) r.bestStreakMult = peakMult;
+    if (peakTeu > r.bestTeuPerMin) r.bestTeuPerMin = peakTeu;
+    r.flagshipsCleared += 1;
+    this.saveRecords();
+    return isBest;
+  }
+
+  showToast(title, sub = '', tone = 'gold', durationMs = 3400) {
+    if (!this.elToast) return;
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.elToastTitle.textContent = title;
+    this.elToastSub.textContent = sub;
+    const withFlag = this.elFlagship && !this.elFlagship.classList.contains('hidden');
+    this.elToast.className = `hud-toast toast-${tone}${withFlag ? ' with-flagship' : ''}`;
+    this.toastTimer = setTimeout(() => {
+      if (this.elToast) this.elToast.classList.add('hidden');
+      this.toastTimer = null;
+    }, durationMs);
+  }
+
+  ingestEvents(events) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    for (let i = 0; i < events.length; i += 1) {
+      const e = events[i];
+      if (e.type === 'act_up') {
+        const meta = ACT_TOASTS[e.act];
+        if (meta) this.showToast(meta.title, meta.sub, meta.tone, 3800);
+      } else if (e.type === 'express_train_arrived') {
+        this.showToast('⚡ GOLDEN EXPRESS!', '45s countdown · 2.5× Rail payouts', 'gold', 3400);
+      } else if (e.type === 'ship_docked' && e.skewLetter) {
+        this.showToast(`🌊 ${e.skewLetter}-SURGE GIANT SHIP`, `Step on ★ ${e.skewLetter} Switch west of Warehouse!`, 'surge', 3600);
+      } else if (e.type === 'streak_up' && (e.mult === 2.0 || e.mult === 3.0)) {
+        this.showToast(`🔥 PORT STREAK ×${e.mult.toFixed(1)}!`, 'On-time departures multiply all cash!', 'teal', 3000);
+      } else if (e.type === 'port_chartered') {
+        this.showToast(`⚓ PORT ${e.portIndex}: ${e.city.toUpperCase()}`, `${e.flagship} Charter · Blueprints active!`, 'gold', 3800);
+      } else if (e.type === 'flagship_complete') {
+        this.lastIsNewRecord = this.recordFlagshipClear(this.sim);
+        this.lastVictoryRendered = false;
+      }
+    }
   }
 
   formatTime(sec) {
@@ -441,6 +543,9 @@ export class MobileHUD {
       this.lastVictoryRendered = true;
       const nextCharter = this.sim.getPortCharter(this.sim.portIndex + 1);
       this.elVictoryTitle.textContent = `${fs.name || charter.flagship} Dispatched!`;
+      if (this.elVictoryRecord) {
+        this.elVictoryRecord.classList.toggle('hidden', !this.lastIsNewRecord);
+      }
       this.elVictorySub.textContent = `${fs.totalTarget} TEU loaded across S/F/T/Z · +1 Foreman Blueprint earned!`;
       this.btnCharterNext.textContent = `Charter Port ${nextCharter.portIndex}: ${nextCharter.city} →`;
       const steps = MOBILE_CONFIG.ENDGAME.STREAK_STEPS;
@@ -461,6 +566,15 @@ export class MobileHUD {
         ['Trains', `${this.sim.world.stats.trainsDispatched}`],
         ['Rescues', `${this.sim.world.stats.stallsRescued || 0}`],
       ].map(([k, v]) => `<div class="m-stat"><div class="m-stat-k">${k}</div><div class="m-stat-v">${v}</div></div>`).join('');
+    }
+    if (this.elCareer) {
+      const rec = this.records;
+      const showCareer = rec.flagshipsCleared > 0 || rec.highestPort > 1;
+      this.elCareer.classList.toggle('hidden', !showCareer);
+      if (showCareer) {
+        const bestStr = rec.bestClearSec !== null ? this.formatTime(rec.bestClearSec) : '--:--';
+        this.elCareer.textContent = `🏆 Best ${bestStr} · Top Port ${rec.highestPort} · Peak ×${rec.bestStreakMult.toFixed(1)} · ${rec.flagshipsCleared} Cleared`;
+      }
     }
     const congPct = Math.round(this.sim.metrics.avgCongestion * 100);
     this.elTelemetry.textContent = `${Math.round(fps)} FPS · ${meanTickMs.toFixed(2)} ms/tick · ${this.sim.fleet.units.length} Units · Cong ${congPct}%`;

@@ -30,9 +30,12 @@ export class MobileRenderer {
     this.beltParcels = [];
     this.sparks = [];
     this.cranePhases = [0, 0, 0];
+    this.baySlideY = [0, 0, 0, 0];
+    this.berthShipId = [null, null, null];
+    this.berthShipOffsetX = [0, 0, 0];
   }
 
-  ingestEvents(events, sim) {
+  ingestEvents(events, sim, camera = null) {
     if (!Array.isArray(events) || events.length === 0) return;
     const fx = sim.foreman.x;
     const fy = sim.foreman.y - 16;
@@ -68,6 +71,7 @@ export class MobileRenderer {
         const text = e.early
           ? (e.amount > 0 ? `EARLY +$${Math.round(e.amount)}` : 'TRAIN CYCLED')
           : `FULL TRAIN +$${Math.round(e.amount)}!${streakSuffix}`;
+        if (!e.early && camera && camera.shake) camera.shake(5.5, 0.22);
         this.spawnPopup(pad.x + pad.w * 0.5, pad.y - 18, text, e.early ? '#FF9F1C' : '#F4D35E', 1.2);
       } else if (e.type === 'vip_delivered') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 54, `VIP +$${e.bonus}`, '#F4D35E', 1.2);
@@ -76,10 +80,12 @@ export class MobileRenderer {
       } else if (e.type === 'pad_unlocked') {
         this.shockwaves.push({ x: e.x, y: e.y, r: 16, maxR: 135, alpha: 1 });
         this.spawnSparks(e.x, e.y, '#F4D35E', 12);
+        if (camera && camera.shake) camera.shake(4.5, 0.18);
         this.spawnPopup(e.x, e.y - 34, `${e.label}!`, '#F4D35E', 1.18);
       } else if (e.type === 'overclock_started') {
         this.shockwaves.push({ x: e.x, y: e.y, r: 20, maxR: 220, alpha: 1 });
         this.spawnSparks(e.x, e.y, '#2EC4B6', 14);
+        if (camera && camera.shake) camera.shake(6.5, 0.26);
         this.spawnPopup(e.x, e.y - 38, '⚡ 2× TURBO!', '#2EC4B6', 1.28);
       } else if (e.type === 'streak_lost') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 52, 'STREAK RESET', '#FF8A95', 1.1);
@@ -104,16 +110,19 @@ export class MobileRenderer {
       } else if (e.type === 'wrench_rescue') {
         this.shockwaves.push({ x: e.x, y: e.y, r: 10, maxR: 84, alpha: 1 });
         this.spawnSparks(e.x, e.y, '#6EE7B7', 10);
+        if (camera && camera.shake) camera.shake(4.5, 0.16);
         const label = e.byForeman ? `🔧 NITRO 1.5× +$${e.bonus}` : `🚛 TOW +$${e.bonus}`;
         this.spawnPopup(e.x, e.y - 28, label, '#6EE7B7', 1.2);
       } else if (e.type === 'port_chartered') {
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
         this.spawnSparks(sim.foreman.x, sim.foreman.y, '#F4D35E', 16);
+        if (camera && camera.shake) camera.shake(8, 0.34);
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 54, `⚓ PORT ${e.portIndex}: ${e.city.toUpperCase()}`, '#F4D35E', 1.35);
       } else if (e.type === 'flagship_complete') {
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 20, maxR: 260, alpha: 1 });
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 5, maxR: 190, alpha: 1 });
         this.spawnSparks(sim.foreman.x, sim.foreman.y, '#F4D35E', 18);
+        if (camera && camera.shake) camera.shake(8, 0.34);
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 60, `★ ${e.flagshipName || 'SS HAMBURG'}! ★`, '#F4D35E', 1.4);
       } else if (e.type === 'bailout') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 44, `LOAN +$${e.amount}`, '#6EE7B7', 1.2);
@@ -147,6 +156,23 @@ export class MobileRenderer {
       if (b && b.ship && !b.ship.unloadingStalled) {
         this.cranePhases[i] += dt * (b.hasGantry ? 2.4 : 1.3);
       }
+      if (b && b.ship) {
+        if (b.ship.id !== this.berthShipId[i]) {
+          this.berthShipId[i] = b.ship.id;
+          this.berthShipOffsetX[i] = -140;
+        } else {
+          this.berthShipOffsetX[i] += (0 - this.berthShipOffsetX[i]) * Math.min(1, dt * 4.5);
+          if (Math.abs(this.berthShipOffsetX[i]) < 0.4) this.berthShipOffsetX[i] = 0;
+        }
+      } else {
+        this.berthShipId[i] = null;
+        this.berthShipOffsetX[i] = 0;
+      }
+    }
+    const truckBlend = Math.min(1, dt * 9.5);
+    for (let i = 0; i < sim.world.truckBays.length; i += 1) {
+      const targetY = sim.world.truckBays[i].order ? 0 : 108;
+      this.baySlideY[i] += (targetY - this.baySlideY[i]) * truckBlend;
     }
 
     for (let i = this.arcs.length - 1; i >= 0; i -= 1) {
@@ -206,7 +232,7 @@ export class MobileRenderer {
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
-    ctx.translate(w * 0.5, h * 0.5);
+    ctx.translate(w * 0.5 + (camera.shakeX || 0), h * 0.5 + (camera.shakeY || 0));
     ctx.scale(camera.zoom, camera.zoom);
     ctx.translate(-camera.x, -camera.y);
 
@@ -226,6 +252,8 @@ export class MobileRenderer {
     this.drawFX(ctx);
 
     ctx.restore();
+
+    this.drawEdgeIndicators(ctx, sim, camera);
 
     if (joystickState && joystickState.active) {
       this.drawVirtualJoystick(ctx, joystickState);
@@ -465,7 +493,7 @@ export class MobileRenderer {
 
       // Docked ship
       if (berth.ship) {
-        this.drawShip(ctx, berth.ship, cfg.shipPos.x, cfg.shipPos.y);
+        this.drawShip(ctx, berth.ship, cfg.shipPos.x + (this.berthShipOffsetX[i] || 0), cfg.shipPos.y);
       }
     }
   }
@@ -877,8 +905,8 @@ export class MobileRenderer {
         }
       }
 
-      // Truck vehicle hull below loading pad (slides down when respawning)
-      const slideY = bay.order ? 0 : 95;
+      // Truck vehicle hull below loading pad (smoothly slides down when respawning)
+      const slideY = this.baySlideY[i] || 0;
       ctx.fillStyle = bay.order && bay.order.isSemi ? '#1E3A5F' : '#E2E8F0';
       drawRoundedRect(ctx, tr.x + 10, tr.y + slideY, tr.w - 20, tr.h - 22, 8);
       ctx.fill();
@@ -1475,6 +1503,62 @@ export class MobileRenderer {
       ctx.strokeText(p.text, p.x, p.y);
       ctx.fillStyle = p.color;
       ctx.fillText(p.text, p.x, p.y);
+      ctx.restore();
+    }
+  }
+
+  drawEdgeIndicators(ctx, sim, camera) {
+    if (!camera || camera.overviewMode) return;
+    const targets = [];
+    const stalled = sim.fleet.units.find((u) => u.stalled);
+    if (stalled) {
+      targets.push({ x: stalled.x, y: stalled.y, label: '🔧 STALL', bg: '#B91C1C', fg: '#FFF9EB', border: '#F4D35E' });
+    }
+    if (sim.world.railUnlocked && sim.world.railTrain && sim.world.railTrain.isGoldenExpress) {
+      const rp = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.loadingPad);
+      targets.push({ x: rp.x, y: rp.y, label: '⚡ EXPRESS', bg: '#D97706', fg: '#14213D', border: '#F4D35E' });
+    }
+    if (targets.length === 0) return;
+
+    const minX = 52;
+    const maxX = camera.viewW - 52;
+    const minY = 136;
+    const maxY = camera.viewH - 104;
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const t = targets[i];
+      const sp = camera.worldToScreen(t.x, t.y);
+      if (sp.x >= 26 && sp.x <= camera.viewW - 26 && sp.y >= 112 && sp.y <= camera.viewH - 92) {
+        continue;
+      }
+      const cx = Math.max(minX, Math.min(maxX, sp.x));
+      const cy = Math.max(minY, Math.min(maxY, sp.y));
+      const ang = Math.atan2(sp.y - cy, sp.x - cx);
+
+      ctx.save();
+      ctx.fillStyle = t.bg;
+      drawRoundedRect(ctx, cx - 38, cy - 12, 76, 24, 12);
+      ctx.fill();
+      ctx.strokeStyle = t.border;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = t.fg;
+      ctx.font = '800 9.5px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(t.label, cx, cy + 0.5);
+
+      // Small directional pointer chevron on the outer edge of the pill
+      ctx.translate(cx + Math.cos(ang) * 44, cy + Math.sin(ang) * 18);
+      ctx.rotate(ang);
+      ctx.fillStyle = t.border;
+      ctx.beginPath();
+      ctx.moveTo(6, 0);
+      ctx.lineTo(-4, -5);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
   }

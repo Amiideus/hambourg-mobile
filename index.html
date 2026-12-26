@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#163B52" />
   <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23163B52'/%3E%3Cpath d='M9 38h46l-5 11H14z' fill='%232E4057' stroke='%239FB3C8' stroke-width='2'/%3E%3Crect x='14' y='27' width='11' height='9' rx='2' fill='%23E84855'/%3E%3Crect x='26' y='27' width='11' height='9' rx='2' fill='%23F4F1DE'/%3E%3Crect x='39' y='27' width='11' height='9' rx='2' fill='%232EC4B6'/%3E%3Crect x='20' y='17' width='11' height='8' rx='2' fill='%23FF9F1C'/%3E%3Crect x='44' y='14' width='6' height='12' rx='1' fill='%23F4D35E'/%3E%3C/svg%3E" />
   <title>Hambourg Mobile — Pocket Port Tycoon</title>
   <meta name="description" content="Haul crates, sort S/F/T/Z cargo, pave asphalt corridors, and scale from a lone dockworker to an automated mega-port with freight trains and giant ships." />
   <meta property="og:title" content="Hambourg Mobile — Pocket Port Tycoon" />
@@ -80,6 +81,12 @@
     <!-- Dynamic Clickable Alerts -->
     <div id="hud-alerts" aria-live="polite"></div>
 
+    <!-- Non-Blocking Journey & Event Toast -->
+    <div id="hud-toast" class="hud-toast hidden" role="status" aria-live="polite">
+      <div id="toast-title" class="toast-title"></div>
+      <div id="toast-sub" class="toast-sub"></div>
+    </div>
+
     <!-- Bottom Safe-Area Thumb Bar -->
     <footer id="hud-bottom">
       <div id="hud-stack-pill" class="hud-pill hud-stack hidden">
@@ -117,6 +124,7 @@
       <div class="modal-card victory-card">
         <div class="modal-tag tag-gold">★ PORT MASTER ★</div>
         <h2 id="victory-title">SS HAMBURG Dispatched!</h2>
+        <div id="victory-record" class="record-badge hidden">🏆 NEW PERSONAL BEST!</div>
         <p id="victory-sub">100 TEU loaded across all four cargo classes · +1 Foreman Blueprint earned!</p>
         <div id="victory-stats" class="victory-stats"></div>
         <div id="victory-blueprints" class="bp-box"></div>
@@ -149,6 +157,7 @@
         </ul>
 
         <div id="sheet-run-stats" class="menu-stats"></div>
+        <div id="sheet-career" class="career-strip hidden"></div>
 
         <div id="sheet-blueprints-group" class="sheet-group hidden">
           <div class="sheet-label">Permanent Foreman Blueprints</div>
