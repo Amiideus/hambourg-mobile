@@ -40,6 +40,7 @@ export class MobileSimulation {
     this.overclockTimer = 0;
     this.overclockDwell = 0;
     this.overclockActivations = 0;
+    this.prioritySwitchDwell = { letter: null, dwell: 0, locked: false };
     const fTarget = MOBILE_CONFIG.ENDGAME.FLAGSHIP_PER_LETTER;
     this.flagship = {
       active: false,
@@ -248,6 +249,9 @@ export class MobileSimulation {
         if (!this.world.railTrain) this.world.spawnRailTrain();
         this.fleet.onPortUpgraded('RAIL', this.world, this.roadNetwork);
         break;
+      case 'pad_conveyor':
+        this.world.conveyorUnlocked = true;
+        break;
       case 'pad_berth3':
         this.world.berths[2].unlocked = true;
         this.world.berths[2].hasWinch = true;
@@ -346,6 +350,49 @@ export class MobileSimulation {
       }
     } else {
       this.overclockDwell = 0;
+    }
+
+    // 2c) Walk-On S/F/T/Z Priority Floor Switches (west of Warehouse)
+    if (this.world.warehouseUnlocked) {
+      let hitLetter = null;
+      const switches = MOBILE_CONFIG.WAREHOUSE.prioritySwitches;
+      for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
+        const L = MOBILE_CONFIG.CARGO_KEYS[i];
+        if (rectContains(switches[L], f.x, f.y, f.radius * 0.35)) {
+          hitLetter = L;
+          break;
+        }
+      }
+      if (!hitLetter) {
+        this.prioritySwitchDwell.letter = null;
+        this.prioritySwitchDwell.dwell = 0;
+        this.prioritySwitchDwell.locked = false;
+      } else {
+        if (this.prioritySwitchDwell.letter !== hitLetter) {
+          this.prioritySwitchDwell.letter = hitLetter;
+          this.prioritySwitchDwell.dwell = 0;
+          this.prioritySwitchDwell.locked = false;
+        }
+        if (!this.prioritySwitchDwell.locked) {
+          this.prioritySwitchDwell.dwell += dt;
+          if (this.prioritySwitchDwell.dwell >= MOBILE_CONFIG.ENDGAME.PRIORITY_SWITCH_DWELL) {
+            this.world.priorityLetter = this.world.priorityLetter === hitLetter ? null : hitLetter;
+            this.prioritySwitchDwell.locked = true;
+            this.fleet.onPortUpgraded('PRIORITY', this.world, this.roadNetwork);
+            const sw = switches[hitLetter];
+            this.emitEvent({
+              type: 'priority_changed',
+              letter: this.world.priorityLetter,
+              x: sw.x + sw.w * 0.5,
+              y: sw.y + sw.h * 0.5,
+            });
+          }
+        }
+      }
+    } else {
+      this.prioritySwitchDwell.letter = null;
+      this.prioritySwitchDwell.dwell = 0;
+      this.prioritySwitchDwell.locked = false;
     }
 
     // 3) Proximity cargo pickup / filtered delivery on cadence
@@ -600,7 +647,7 @@ export class MobileSimulation {
       b.unlocked = true;
       b.hasWinch = true;
       b.hasGantry = true;
-      b.ship = this.world.createShip('GIANT_SHIP');
+      b.ship = this.world.createShip('GIANT_SHIP', null, i === 2 ? 'S' : null);
       b.staging = [];
       for (let k = 0; k < 10; k += 1) {
         const L = MOBILE_CONFIG.CARGO_KEYS[(k + i) % 4];
@@ -637,12 +684,24 @@ export class MobileSimulation {
     this.foreman.update(dt, this.world, this.roadNetwork);
     this.processForemanInteractions(dt);
 
+    const handleDeliveryEvent = (e) => {
+      if (e.type === 'item_loaded') {
+        if (e.amount > 0) this.recordCashGain(e.amount);
+        if (e.kind === 'TEU') this.recordFlagshipTeu(e.letter);
+      } else if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
+        this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
+        if (!e.early) this.incrementStreak();
+      }
+      this.emitEvent(e);
+    };
+
     const demurrageDrain = this.world.updateShipsAndBerths(dt, this.foreman, (e) => {
       if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
         this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
       }
       this.emitEvent(e);
     }, craneMult);
+    this.world.updateConveyor(dt, handleDeliveryEvent, craneMult, this.streakMultiplier);
     const vipPenalty = this.world.updateVipTimers(dt, (e) => this.emitEvent(e));
 
     if (this.world.autoBankUnlocked) {
@@ -657,16 +716,7 @@ export class MobileSimulation {
       }
     }
 
-    this.fleet.update(dt, this.world, this.roadNetwork, (e) => {
-      if (e.type === 'item_loaded') {
-        if (e.amount > 0) this.recordCashGain(e.amount);
-        if (e.kind === 'TEU') this.recordFlagshipTeu(e.letter);
-      } else if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
-        this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
-        if (!e.early) this.incrementStreak();
-      }
-      this.emitEvent(e);
-    }, fleetMult, this.streakMultiplier);
+    this.fleet.update(dt, this.world, this.roadNetwork, handleDeliveryEvent, fleetMult, this.streakMultiplier);
 
     const drain = demurrageDrain + vipPenalty;
     if (drain > 0) {
@@ -737,6 +787,7 @@ export class MobileSimulation {
     this.streakMultiplier = this.getStreakMultiplier();
     this.overclockTimer = Number.isFinite(data.overclockTimer) ? data.overclockTimer : 0;
     this.overclockDwell = 0;
+    this.prioritySwitchDwell = { letter: null, dwell: 0, locked: false };
     this.overclockActivations = Number.isFinite(data.overclockActivations) ? data.overclockActivations : 0;
     const fTarget = MOBILE_CONFIG.ENDGAME.FLAGSHIP_PER_LETTER;
     if (data.flagship) {

@@ -73,6 +73,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
     renderer.arcs.length = 0;
     renderer.popups.length = 0;
     renderer.shockwaves.length = 0;
+    renderer.beltParcels.length = 0;
     camera.setOverview(name === 'MEGA');
     camera.snapTo(sim.foreman.x, sim.foreman.y);
     saveGame();
@@ -84,6 +85,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
     renderer.arcs.length = 0;
     renderer.popups.length = 0;
     renderer.shockwaves.length = 0;
+    renderer.beltParcels.length = 0;
     camera.setOverview(false);
     camera.snapTo(sim.foreman.x, sim.foreman.y);
     try {

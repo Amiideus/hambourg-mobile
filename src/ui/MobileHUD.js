@@ -210,6 +210,21 @@ export class MobileHUD {
         alerts.push({ id: `dem_${i}`, cls: 'alert-demurrage', text: `⚠ ${b.ship.name} -$${b.ship.demurragePerSec}/s`, x: sp.x, y: sp.y + 80 });
       }
     }
+    // Color-Skewed Surge Giant Ships
+    for (let i = 0; i < this.sim.world.berths.length; i += 1) {
+      const b = this.sim.world.berths[i];
+      if (b.ship && b.ship.skewLetter) {
+        const sp = MOBILE_CONFIG.BERTHS[i].shipPos;
+        alerts.push({ id: `surge_${i}`, cls: 'alert-surge', text: `🌊 ${b.ship.skewLetter} SURGE · P${i + 1}`, x: sp.x, y: sp.y + 70 });
+      }
+    }
+    // Active Warehouse Priority Switch
+    if (this.sim.world.priorityLetter) {
+      const sw = MOBILE_CONFIG.WAREHOUSE.prioritySwitches[this.sim.world.priorityLetter];
+      if (sw) {
+        alerts.push({ id: 'prio', cls: 'alert-prio', text: `★ PRIO ${this.sim.world.priorityLetter}`, x: sw.x + sw.w * 0.5, y: sw.y + sw.h * 0.5 });
+      }
+    }
     // Urgent VIP crates < 25s
     for (let i = 0; i < this.sim.world.berths.length; i += 1) {
       const b = this.sim.world.berths[i];

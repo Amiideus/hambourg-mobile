@@ -274,35 +274,50 @@ export class FleetManager {
   findBerthSweepTask(unit, world, roadNetwork) {
     if (!world.warehouseUnlocked) return false;
     let fullestIdx = -1;
-    let fullestRatio = 0;
+    let fullestScore = -1;
+    let chosenLetter = null;
+    let chosenKind = null;
+    const prio = world.priorityLetter;
     for (let i = 0; i < world.berths.length; i += 1) {
       const b = world.berths[i];
       if (!b.unlocked || b.staging.length === 0) continue;
-      const sample = b.staging[b.staging.length - 1];
+      let sample = b.staging[b.staging.length - 1];
+      let hasPrio = false;
+      if (prio) {
+        const prioItem = b.staging.find((c) => {
+          if (c.letter !== prio) return false;
+          const bCap = c.kind === 'TEU' ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
+          return world.bins[prio].length < bCap;
+        });
+        if (prioItem) {
+          sample = prioItem;
+          hasPrio = true;
+        }
+      }
       const binCap = sample.kind === 'TEU'
         ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin
         : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
       if (world.bins[sample.letter].length >= binCap) continue;
       const cap = sample.kind === 'TEU' ? MOBILE_CONFIG.BERTHS[i].maxTeu : MOBILE_CONFIG.BERTHS[i].maxCrates;
-      const ratio = b.staging.length / cap;
-      if (ratio > fullestRatio) {
-        fullestRatio = ratio;
+      const score = (b.staging.length / cap) + (hasPrio ? 2.0 : 0);
+      if (score > fullestScore) {
+        fullestScore = score;
         fullestIdx = i;
+        chosenLetter = sample.letter;
+        chosenKind = sample.kind;
       }
     }
     if (fullestIdx < 0) return false;
 
-    const b = world.berths[fullestIdx];
-    const sample = b.staging[b.staging.length - 1];
     const p = rectCenter(MOBILE_CONFIG.BERTHS[fullestIdx].stagingPad);
     unit.task = {
       sourceType: 'BERTH_SWEEP',
       berthId: fullestIdx,
       destType: 'WAREHOUSE',
       destId: 0,
-      letter: sample.letter,
-      kind: sample.kind,
-      qty: this.getUnitCapacity(unit, sample.kind),
+      letter: chosenLetter,
+      kind: chosenKind,
+      qty: this.getUnitCapacity(unit, chosenKind),
     };
     unit.state = 'TO_PICKUP';
     unit.waypoints = this.buildWaypoints(unit, p.x, p.y, roadNetwork, false);
@@ -312,6 +327,7 @@ export class FleetManager {
   assignTask(unit, world, roadNetwork, reserved, unitIndex = 0) {
     // Collect open exit demands (Rail first if unlocked & TEU available, then Truck Bays)
     const demands = [];
+    const prioLetter = world.priorityLetter;
     if (world.railUnlocked && world.railTrain) {
       const counts = { S: 0, F: 0, T: 0, Z: 0 };
       for (let i = 0; i < world.railTrain.slots.length; i += 1) {
@@ -322,7 +338,8 @@ export class FleetManager {
         const L = MOBILE_CONFIG.CARGO_KEYS[i];
         const open = counts[L] - (reserved.get(`rail_${L}`) || 0);
         if (open > 0) {
-          demands.push({ destType: 'RAIL', destId: 0, letter: L, kind: 'TEU', open, prio: 10 });
+          const prio = 10 + (prioLetter === L ? 12 : 0);
+          demands.push({ destType: 'RAIL', destId: 0, letter: L, kind: 'TEU', open, prio });
         }
       }
     }
@@ -337,7 +354,8 @@ export class FleetManager {
         const L = MOBILE_CONFIG.CARGO_KEYS[k];
         const open = counts[L] - (reserved.get(`bay_${bay.id}_${L}`) || 0);
         if (open > 0) {
-          demands.push({ destType: 'TRUCK', destId: bay.id, letter: L, kind: bay.order.kind, open, prio: 6 });
+          const prio = 6 + (prioLetter === L ? 12 : 0);
+          demands.push({ destType: 'TRUCK', destId: bay.id, letter: L, kind: bay.order.kind, open, prio });
         }
       }
     }
@@ -514,7 +532,10 @@ export class FleetManager {
       const speedFactor = roadNetwork.getSpeedMultiplier(unit.x, unit.y, unit.kind, true);
       unit.lastSpeedFactor = speedFactor;
       const hasTeu = unit.stack.some((c) => c.kind === 'TEU');
-      const moveSpeed = cfg.speed * speedFactor * (hasTeu ? cfg.teuSpeedFactor : 1) * speedMult;
+      const prioBonus = (world.priorityLetter && unit.stack.some((c) => c.letter === world.priorityLetter))
+        ? MOBILE_CONFIG.ENDGAME.PRIORITY_SPEED_BONUS
+        : 1;
+      const moveSpeed = cfg.speed * speedFactor * (hasTeu ? cfg.teuSpeedFactor : 1) * speedMult * prioBonus;
       const step = moveSpeed * dt;
 
       if (dist <= step + 8) {

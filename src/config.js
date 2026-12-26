@@ -201,6 +201,12 @@ export const MOBILE_CONFIG = {
       { x: 437, y: 452, w: 24, h: 18 },
       { x: 587, y: 452, w: 24, h: 18 },
     ],
+    prioritySwitches: {
+      S: { x: 18, y: 394, w: 56, h: 34 },
+      F: { x: 18, y: 434, w: 56, h: 34 },
+      T: { x: 18, y: 474, w: 56, h: 34 },
+      Z: { x: 18, y: 514, w: 56, h: 34 },
+    },
   },
 
   GARAGE_SPAWN: { x: 230, y: 660 },
@@ -264,6 +270,7 @@ export const MOBILE_CONFIG = {
     { id: 'pad_porter1', label: 'AI Porter #1', x: 196, y: 562, w: 108, h: 62, cost: 75, prereq: null },
     { id: 'pad_porter2', label: 'AI Porter #2', x: 332, y: 562, w: 108, h: 62, cost: 140, prereq: 'pad_porter1' },
     { id: 'pad_cap1', label: 'Pack Lv2', x: 468, y: 562, w: 108, h: 62, cost: 90, prereq: null },
+    { id: 'pad_conveyor', label: 'Rail Belt', x: 582, y: 562, w: 84, h: 62, cost: 2200, prereq: 'pad_rail' },
 
     { id: 'pad_road_main', label: 'Asphalt Lane', x: 60, y: 650, w: 108, h: 62, cost: 240, prereq: 'pad_warehouse' },
     { id: 'pad_garage', label: 'Garage', x: 196, y: 650, w: 108, h: 62, cost: 320, prereq: 'pad_road_main' },
@@ -307,7 +314,7 @@ export const MOBILE_CONFIG = {
     GOLDEN_EXPRESS_EVERY: 2,
     GOLDEN_EXPRESS_TIME: 45,
     GOLDEN_EXPRESS_MULT: 2.5,
-    OVERCLOCK_PAD: { x: 604, y: 738, w: 108, h: 62 },
+    OVERCLOCK_PAD: { x: 582, y: 738, w: 84, h: 62 },
     OVERCLOCK_COST: 500,
     OVERCLOCK_DURATION: 15,
     OVERCLOCK_FLEET_MULT: 2.0,
@@ -315,6 +322,11 @@ export const MOBILE_CONFIG = {
     OVERCLOCK_FOREMAN_MULT: 1.25,
     FLAGSHIP_PER_LETTER: 25,
     FLAGSHIP_TOTAL: 100,
+    SKEWED_SHIP_CHANCE: 0.45,
+    SKEWED_SHIP_RATIO: 0.70,
+    PRIORITY_SWITCH_DWELL: 0.35,
+    PRIORITY_SPEED_BONUS: 1.15,
+    CONVEYOR_TEU_PER_SEC: 1.2,
   },
 };
 

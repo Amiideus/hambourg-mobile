@@ -21,6 +21,9 @@ export class PortWorld {
     this.containerized = false;
     this.autoBankUnlocked = false;
     this.autoBankTimer = MOBILE_CONFIG.PAYOUTS.AUTO_BANK_INTERVAL;
+    this.priorityLetter = null;
+    this.conveyorUnlocked = false;
+    this.conveyorAccum = 0;
     this.shipSpawnTimer = 1.0;
     this.leftoverPackTimer = 0;
 
@@ -76,6 +79,7 @@ export class PortWorld {
       vipMissed: 0,
       demurragePaid: 0,
       cratesPacked: 0,
+      conveyorMoved: 0,
     };
 
     // Starter orders + docked ship + starter crates for instant first-5s action
@@ -165,14 +169,29 @@ export class PortWorld {
     return keys[Math.floor(this.rng() * keys.length)];
   }
 
-  createShip(type, forcedLetters = null) {
+  createShip(type, forcedLetters = null, forcedSkewLetter = null) {
     const cfg = MOBILE_CONFIG.SHIPS[type] || MOBILE_CONFIG.SHIPS.CRATE_SHIP;
     const count = forcedLetters
       ? forcedLetters.length
       : cfg.minUnits + Math.floor(this.rng() * (cfg.maxUnits - cfg.minUnits + 1));
+    let skewLetter = forcedSkewLetter || null;
+    if (!skewLetter && !forcedLetters && type === 'GIANT_SHIP' && this.rng() < MOBILE_CONFIG.ENDGAME.SKEWED_SHIP_CHANCE) {
+      const keys = MOBILE_CONFIG.CARGO_KEYS;
+      skewLetter = keys[Math.floor(this.rng() * keys.length)];
+    }
+    const otherKeys = skewLetter ? MOBILE_CONFIG.CARGO_KEYS.filter((k) => k !== skewLetter) : null;
     const hold = [];
     for (let i = 0; i < count; i += 1) {
-      const letter = forcedLetters ? forcedLetters[i] : this.pickWeightedLetter(0.5);
+      let letter;
+      if (forcedLetters) {
+        letter = forcedLetters[i];
+      } else if (skewLetter) {
+        letter = this.rng() < MOBILE_CONFIG.ENDGAME.SKEWED_SHIP_RATIO
+          ? skewLetter
+          : otherKeys[Math.floor(this.rng() * otherKeys.length)];
+      } else {
+        letter = this.pickWeightedLetter(0.5);
+      }
       const vip = !forcedLetters && this.warehouseUnlocked && this.rng() < cfg.vipChance;
       hold.push(this.createCargo(letter, cfg.kind, vip));
     }
@@ -190,6 +209,7 @@ export class PortWorld {
       demurragePerSec: cfg.demurragePerSec,
       inDemurrage: false,
       unloadingStalled: false,
+      skewLetter,
     };
   }
 
@@ -635,7 +655,13 @@ export class PortWorld {
           }
           berth.ship = this.shipQueue.splice(idx, 1)[0];
           berth.unloadAccum = 0;
-          emitEvent({ type: 'ship_docked', berthId: i, shipName: berth.ship.name, shipType: berth.ship.type });
+          emitEvent({
+            type: 'ship_docked',
+            berthId: i,
+            shipName: berth.ship.name,
+            shipType: berth.ship.type,
+            skewLetter: berth.ship.skewLetter || null,
+          });
         }
         continue;
       }
@@ -730,6 +756,60 @@ export class PortWorld {
     return demurrageDrain;
   }
 
+  updateConveyor(dt, emitEvent, speedMult = 1, payoutMult = 1) {
+    if (!this.conveyorUnlocked || !this.warehouseUnlocked || !this.railUnlocked || !this.railTrain) return;
+    this.conveyorAccum = Math.min(3, this.conveyorAccum + MOBILE_CONFIG.ENDGAME.CONVEYOR_TEU_PER_SEC * speedMult * dt);
+    const keys = MOBILE_CONFIG.CARGO_KEYS;
+
+    while (this.conveyorAccum >= 1 && this.railTrain) {
+      const demand = { S: 0, F: 0, T: 0, Z: 0 };
+      const slots = this.railTrain.slots;
+      for (let i = 0; i < slots.length; i += 1) {
+        if (!slots[i].filled) demand[slots[i].letter] += 1;
+      }
+
+      let chosen = null;
+      const hasTeu = (L) => this.bins[L].some((c) => c.kind === 'TEU');
+      if (this.priorityLetter && demand[this.priorityLetter] > 0 && hasTeu(this.priorityLetter)) {
+        chosen = this.priorityLetter;
+      } else {
+        let bestDemand = 0;
+        for (let i = 0; i < keys.length; i += 1) {
+          const L = keys[i];
+          if (demand[L] > bestDemand && hasTeu(L)) {
+            bestDemand = demand[L];
+            chosen = L;
+          }
+        }
+      }
+
+      if (!chosen) {
+        this.conveyorAccum = Math.min(this.conveyorAccum, 1);
+        break;
+      }
+
+      const bin = this.bins[chosen];
+      let idx = bin.findIndex((c) => c.kind === 'TEU' && c.vip);
+      if (idx < 0) idx = bin.findIndex((c) => c.kind === 'TEU');
+      if (idx < 0) {
+        this.conveyorAccum = Math.min(this.conveyorAccum, 1);
+        break;
+      }
+
+      const item = bin.splice(idx, 1)[0];
+      this.conveyorAccum -= 1;
+      this.deliverToRail(item, emitEvent, payoutMult);
+      this.stats.conveyorMoved = (this.stats.conveyorMoved || 0) + 1;
+      if (emitEvent) {
+        emitEvent({
+          type: 'conveyor_move',
+          letter: chosen,
+          startX: rectCenter(MOBILE_CONFIG.WAREHOUSE.chutePads[chosen]).x,
+        });
+      }
+    }
+  }
+
   toJSON() {
     return {
       nextCargoId: this.nextCargoId,
@@ -740,6 +820,9 @@ export class PortWorld {
       containerized: this.containerized,
       autoBankUnlocked: this.autoBankUnlocked,
       autoBankTimer: this.autoBankTimer,
+      priorityLetter: this.priorityLetter,
+      conveyorUnlocked: this.conveyorUnlocked,
+      conveyorAccum: this.conveyorAccum,
       shipSpawnTimer: this.shipSpawnTimer,
       berths: this.berths.map((b) => ({
         ...b,
@@ -777,6 +860,9 @@ export class PortWorld {
     this.containerized = Boolean(data.containerized);
     this.autoBankUnlocked = Boolean(data.autoBankUnlocked);
     this.autoBankTimer = Number.isFinite(data.autoBankTimer) ? data.autoBankTimer : MOBILE_CONFIG.PAYOUTS.AUTO_BANK_INTERVAL;
+    this.priorityLetter = MOBILE_CONFIG.CARGO_KEYS.includes(data.priorityLetter) ? data.priorityLetter : null;
+    this.conveyorUnlocked = Boolean(data.conveyorUnlocked);
+    this.conveyorAccum = Number.isFinite(data.conveyorAccum) ? data.conveyorAccum : 0;
     this.shipSpawnTimer = Number.isFinite(data.shipSpawnTimer) ? data.shipSpawnTimer : 1.0;
     this.berths = (data.berths || []).map((b) => ({
       ...b,

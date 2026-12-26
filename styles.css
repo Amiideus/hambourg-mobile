@@ -318,6 +318,18 @@ html, body {
   color: #0F1D2B;
 }
 
+.alert-chip.alert-surge {
+  background: linear-gradient(180deg, #1E293B 0%, #9F1239 100%);
+  border-color: #F4D35E;
+  color: #FFF9EB;
+}
+
+.alert-chip.alert-prio {
+  background: rgba(20, 33, 61, 0.94);
+  border-color: #F4D35E;
+  color: #F4D35E;
+}
+
 .tag-gold {
   background: rgba(244, 211, 94, 0.22);
   color: #F4D35E;
