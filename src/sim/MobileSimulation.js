@@ -1,0 +1,555 @@
+import { MOBILE_CONFIG, rectContains } from '../config.js';
+import { Foreman } from './Foreman.js';
+import { PortWorld } from './PortWorld.js';
+import { FleetManager, RoadNetwork } from './Fleet.js';
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function nextRand() {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * MobileSimulation — fixed-timestep headless simulation core for Hambourg Mobile.
+ * Zero DOM or host API references.
+ */
+export class MobileSimulation {
+  constructor(seed = 1337) {
+    this.reset(seed);
+  }
+
+  reset(seed = 1337) {
+    this.seed = seed >>> 0;
+    this.rng = mulberry32(this.seed);
+    this.time = 0;
+    this.cash = MOBILE_CONFIG.STARTING_CASH;
+    this.act = 1;
+    this.bankrupt = false;
+    this.bailoutUsed = false;
+    this.events = [];
+    this.cashWindow = [];
+    this.unitWindow = [];
+    this.metrics = {
+      unitsPerMin: 0,
+      netCashPerMin: 0,
+      avgCongestion: 0,
+    };
+
+    this.roadNetwork = new RoadNetwork();
+    this.foreman = new Foreman();
+    this.world = new PortWorld(this.rng);
+    this.fleet = new FleetManager();
+  }
+
+  emitEvent(evt) {
+    this.events.push({ ...evt, t: this.time });
+    if (this.events.length > 64) {
+      this.events.shift();
+    }
+  }
+
+  drainEvents() {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  recordCashGain(amount) {
+    if (amount <= 0) return;
+    this.cash += amount;
+    this.cashWindow.push({ t: this.time, v: amount });
+  }
+
+  recordUnitDelivered(count = 1) {
+    this.unitWindow.push({ t: this.time, v: count });
+  }
+
+  applyPadUnlock(pad) {
+    pad.level += 1;
+    const isMax = pad.level >= pad.maxLevel;
+    pad.purchased = isMax;
+    pad.paid = 0;
+    pad.dwell = 0;
+
+    switch (pad.id) {
+      case 'pad_winch1':
+        this.world.berths[0].hasWinch = true;
+        break;
+      case 'pad_porter1':
+        this.fleet.spawnUnit('PORTER', 250, 690);
+        break;
+      case 'pad_porter2':
+        this.fleet.spawnUnit('PORTER', 380, 690);
+        break;
+      case 'pad_cap1':
+        this.foreman.carryCrateCap = Math.max(this.foreman.carryCrateCap, MOBILE_CONFIG.FOREMAN.packLv2CrateCap);
+        break;
+      case 'pad_warehouse':
+        this.world.warehouseUnlocked = true;
+        break;
+      case 'pad_bay3':
+        this.world.truckBays[2].unlocked = true;
+        if (!this.world.truckBays[2].order) this.world.spawnTruckOrder(this.world.truckBays[2]);
+        break;
+      case 'pad_bay4':
+        this.world.truckBays[3].unlocked = true;
+        if (!this.world.truckBays[3].order) this.world.spawnTruckOrder(this.world.truckBays[3]);
+        break;
+      case 'pad_road_main':
+        this.roadNetwork.setPavedByPad('pad_road_main', true);
+        break;
+      case 'pad_road_dual':
+        this.roadNetwork.setPavedByPad('pad_road_dual', true);
+        break;
+      case 'pad_berth2':
+        this.world.berths[1].unlocked = true;
+        this.world.berths[1].hasWinch = true;
+        break;
+      case 'pad_garage':
+        this.fleet.spawnUnit('FORKLIFT', MOBILE_CONFIG.GARAGE_SPAWN.x, MOBILE_CONFIG.GARAGE_SPAWN.y);
+        break;
+      case 'pad_forklift2':
+        this.fleet.spawnUnit('FORKLIFT', MOBILE_CONFIG.GARAGE_SPAWN.x + 40, MOBILE_CONFIG.GARAGE_SPAWN.y);
+        break;
+      case 'pad_exo':
+        this.foreman.hasExo = true;
+        this.foreman.carryCrateCap = MOBILE_CONFIG.FOREMAN.exoCrateCap;
+        this.foreman.carryTeuCap = MOBILE_CONFIG.FOREMAN.exoTeuCap;
+        break;
+      case 'pad_yard_truck':
+        this.fleet.spawnUnit('YARD_TRUCK', MOBILE_CONFIG.GARAGE_SPAWN.x + 60, MOBILE_CONFIG.GARAGE_SPAWN.y + 30);
+        break;
+      case 'pad_autobank':
+        this.world.autoBankUnlocked = true;
+        break;
+      case 'pad_containers': {
+        this.world.containerized = true;
+        this.world.berths[0].hasGantry = true;
+        this.world.berths[1].hasGantry = true;
+        const packListToTeu = (items) => {
+          const buckets = { S: [], F: [], T: [], Z: [] };
+          const kept = [];
+          for (let i = 0; i < items.length; i += 1) {
+            const c = items[i];
+            if (c.kind === 'TEU') kept.push(c);
+            else buckets[c.letter].push(c);
+          }
+          for (let k = 0; k < MOBILE_CONFIG.CARGO_KEYS.length; k += 1) {
+            const L = MOBILE_CONFIG.CARGO_KEYS[k];
+            const arr = buckets[L];
+            for (let i = 0; i < arr.length; i += MOBILE_CONFIG.CRATES_PER_TEU) {
+              const slice = arr.slice(i, i + MOBILE_CONFIG.CRATES_PER_TEU);
+              kept.push(this.world.createCargo(L, 'TEU', slice.some((x) => x.vip)));
+            }
+          }
+          return kept;
+        };
+        // Convert waiting offshore queue to Feeder ships
+        for (let i = 0; i < this.world.shipQueue.length; i += 1) {
+          if (this.world.shipQueue[i].type === 'CRATE_SHIP') {
+            this.world.shipQueue[i] = this.world.createShip('FEEDER_SHIP');
+          }
+        }
+        // Convert docked ships & staged crates to TEU (1 TEU per 6 remaining crates, min 1)
+        for (let i = 0; i < this.world.berths.length; i += 1) {
+          const b = this.world.berths[i];
+          if (b.ship && b.ship.kind === 'CRATE') {
+            b.ship.kind = 'TEU';
+            b.ship.type = 'FEEDER_SHIP';
+            b.ship.hold = packListToTeu(b.ship.hold);
+            b.ship.initialCount = Math.max(1, b.ship.hold.length);
+          }
+          b.staging = packListToTeu(b.staging);
+        }
+        // Convert warehouse bins to TEU
+        for (let k = 0; k < MOBILE_CONFIG.CARGO_KEYS.length; k += 1) {
+          const L = MOBILE_CONFIG.CARGO_KEYS[k];
+          this.world.bins[L] = packListToTeu(this.world.bins[L]);
+        }
+        // Upgrade completely unfilled PICKUP_TRUCK orders to SEMI_TRUCK
+        for (let i = 0; i < this.world.truckBays.length; i += 1) {
+          const bay = this.world.truckBays[i];
+          if (bay.unlocked && bay.order && bay.order.kind === 'CRATE' && bay.order.slots.every((s) => !s.filled)) {
+            this.world.spawnTruckOrder(bay);
+          }
+        }
+        break;
+      }
+      case 'pad_rail':
+        this.world.railUnlocked = true;
+        this.roadNetwork.setPavedByPad('pad_rail', true);
+        if (!this.world.railTrain) this.world.spawnRailTrain();
+        break;
+      case 'pad_berth3':
+        this.world.berths[2].unlocked = true;
+        this.world.berths[2].hasWinch = true;
+        this.world.berths[2].hasGantry = true;
+        // Bonus Mega-Port Yard Trucks so Act IV handles 3 Giant Ships immediately
+        this.fleet.spawnUnit('YARD_TRUCK', 620, 440);
+        this.fleet.spawnUnit('YARD_TRUCK', 740, 440);
+        this.spawnGiantShipNow();
+        break;
+      default:
+        break;
+    }
+
+    this.updateAct();
+    this.emitEvent({
+      type: 'pad_unlocked',
+      padId: pad.id,
+      label: pad.label,
+      level: pad.level,
+      x: pad.x + pad.w * 0.5,
+      y: pad.y + pad.h * 0.5,
+    });
+  }
+
+  updateAct() {
+    if (this.world.railUnlocked || this.world.berths[2].unlocked) {
+      this.act = 4;
+    } else if (this.world.containerized) {
+      this.act = 3;
+    } else if (this.world.warehouseUnlocked || this.world.berths[1].unlocked) {
+      this.act = 2;
+    } else {
+      this.act = 1;
+    }
+  }
+
+  processForemanInteractions(dt) {
+    const f = this.foreman;
+
+    // 1) Vacuum physical cash bills
+    const pickedCash = this.world.collectNearbyCash(f.x, f.y, MOBILE_CONFIG.FOREMAN.cashPickupRadius);
+    if (pickedCash > 0) {
+      this.recordCashGain(pickedCash);
+      f.stats.cashCollected += pickedCash;
+      this.emitEvent({ type: 'cash_pickup', amount: pickedCash, x: f.x, y: f.y });
+    }
+
+    // 2) Walk-On Upgrade Pads (0.35s stand grace delay, persistent partial payment)
+    for (let i = 0; i < this.world.pads.length; i += 1) {
+      const pad = this.world.pads[i];
+      if (!this.world.isPadUnlocked(pad)) continue;
+      if (rectContains(pad, f.x, f.y, f.radius * 0.45)) {
+        pad.dwell += dt;
+        if (pad.dwell >= MOBILE_CONFIG.FOREMAN.padDwellDelay) {
+          const cost = this.world.getCurrentPadCost(pad);
+          const needed = Math.max(0, cost - pad.paid);
+          if (needed > 0 && this.cash > 0) {
+            const rate = Math.max(MOBILE_CONFIG.FOREMAN.padStreamMinRate, cost * MOBILE_CONFIG.FOREMAN.padStreamCostFactor);
+            const spend = Math.min(needed, this.cash, rate * dt);
+            this.cash -= spend;
+            pad.paid += spend;
+            if (pad.paid >= cost - 0.01) {
+              pad.paid = cost;
+              this.applyPadUnlock(pad);
+            }
+          }
+        }
+      } else {
+        pad.dwell = 0;
+      }
+    }
+
+    // 3) Proximity cargo pickup / filtered delivery on cadence
+    if (f.transferCooldown > 0) return;
+
+    // Return / Dump Pad (clears entire stack safely onto Berth 0)
+    if (f.stack.length > 0 && rectContains(MOBILE_CONFIG.RETURN_PAD, f.x, f.y, f.radius * 0.5)) {
+      const dropped = f.dropAllToReturnPad(this.world);
+      if (dropped > 0) {
+        f.transferCooldown = MOBILE_CONFIG.FOREMAN.deliverInterval;
+        this.emitEvent({ type: 'stack_dropped', count: dropped, x: f.x, y: f.y });
+      }
+      return;
+    }
+
+    // Truck Bays (filtered: only matching letter slots leave Foreman's back!)
+    if (f.stack.length > 0) {
+      for (let i = 0; i < this.world.truckBays.length; i += 1) {
+        const bay = this.world.truckBays[i];
+        if (!bay.unlocked || !bay.order) continue;
+        const pad = MOBILE_CONFIG.TRUCK_BAYS[i].loadingPad;
+        if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
+          const item = f.popMatching((c) => this.world.canOrderAccept(bay.order, c));
+          if (item) {
+            this.world.deliverToTruckBay(bay, item, (e) => this.emitEvent(e));
+            this.recordUnitDelivered(1);
+            f.transferCooldown = MOBILE_CONFIG.FOREMAN.deliverInterval;
+            this.emitEvent({ type: 'deliver', letter: item.letter, kind: item.kind, x: pad.x + pad.w * 0.5, y: pad.y + pad.h * 0.5 });
+            return;
+          }
+        }
+      }
+    }
+
+    // Freight Rail Terminal
+    if (f.stack.length > 0 && this.world.railUnlocked && this.world.railTrain) {
+      const pad = MOBILE_CONFIG.RAIL_TERMINAL.loadingPad;
+      if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
+        const item = f.popMatching((c) => c.kind === 'TEU' && this.world.canOrderAccept(this.world.railTrain, c));
+        if (item) {
+          this.world.deliverToRail(item, (e) => this.emitEvent(e));
+          this.recordUnitDelivered(1);
+          f.transferCooldown = MOBILE_CONFIG.FOREMAN.deliverInterval;
+          this.emitEvent({ type: 'deliver', letter: item.letter, kind: item.kind, x: pad.x + pad.w * 0.5, y: pad.y + pad.h * 0.5 });
+          return;
+        }
+      }
+    }
+
+    // 4-Bin Warehouse Intake Pad (accepts any S/F/T/Z cargo)
+    if (f.stack.length > 0 && this.world.warehouseUnlocked) {
+      const pad = MOBILE_CONFIG.WAREHOUSE.intakePad;
+      if (rectContains(pad, f.x, f.y, f.radius * 0.45)) {
+        const item = f.popMatching((c) => {
+          const cap = c.kind === 'TEU' ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
+          return this.world.bins[c.letter].length < cap;
+        });
+        if (item) {
+          this.world.depositIntoWarehouse(item);
+          f.transferCooldown = MOBILE_CONFIG.FOREMAN.deliverInterval;
+          this.emitEvent({ type: 'warehouse_deposit', letter: item.letter, kind: item.kind, x: f.x, y: f.y });
+          return;
+        }
+      }
+    }
+
+    // Pickup from Pier Staging Pads (VIP first)
+    if (f.pickupPauseTimer > 0) return;
+    for (let i = 0; i < this.world.berths.length; i += 1) {
+      const berth = this.world.berths[i];
+      if (!berth.unlocked || berth.staging.length === 0) continue;
+      const pad = MOBILE_CONFIG.BERTHS[i].stagingPad;
+      if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
+        let idx = berth.staging.findIndex((c) => c.vip && f.canAccept(c.kind));
+        if (idx < 0) idx = berth.staging.findIndex((c) => f.canAccept(c.kind));
+        if (idx >= 0) {
+          const item = berth.staging.splice(idx, 1)[0];
+          f.pushCargo(item);
+          f.transferCooldown = MOBILE_CONFIG.FOREMAN.pickupInterval;
+          this.emitEvent({ type: 'pickup', letter: item.letter, kind: item.kind, stackLen: f.stack.length, x: pad.x + pad.w * 0.5, y: pad.y + pad.h * 0.5 });
+          return;
+        }
+      }
+    }
+
+    // Pickup from 4-Bin Warehouse Chute Pads
+    if (this.world.warehouseUnlocked) {
+      for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
+        const L = MOBILE_CONFIG.CARGO_KEYS[i];
+        const bin = this.world.bins[L];
+        if (bin.length === 0) continue;
+        const pad = MOBILE_CONFIG.WAREHOUSE.chutePads[L];
+        if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
+          let idx = bin.findIndex((c) => c.vip && f.canAccept(c.kind));
+          if (idx < 0) idx = bin.findIndex((c) => f.canAccept(c.kind));
+          if (idx >= 0) {
+            const item = bin.splice(idx, 1)[0];
+            f.pushCargo(item);
+            f.transferCooldown = MOBILE_CONFIG.FOREMAN.pickupInterval;
+            this.emitEvent({ type: 'pickup', letter: item.letter, kind: item.kind, stackLen: f.stack.length, x: pad.x + pad.w * 0.5, y: pad.y + pad.h * 0.5 });
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  dropForemanStack() {
+    const dropped = this.foreman.dropAllToReturnPad(this.world);
+    if (dropped > 0) {
+      this.foreman.pickupPauseTimer = 1.4;
+      this.emitEvent({ type: 'stack_dropped', count: dropped, x: this.foreman.x, y: this.foreman.y });
+    }
+    return dropped;
+  }
+
+  useEmergencyBailout() {
+    if (this.bailoutUsed || !this.bankrupt) return false;
+    this.bailoutUsed = true;
+    this.cash = Math.max(this.cash, 0) + MOBILE_CONFIG.BAILOUT_AMOUNT;
+    this.bankrupt = false;
+    this.emitEvent({ type: 'bailout', amount: MOBILE_CONFIG.BAILOUT_AMOUNT });
+    return true;
+  }
+
+  spawnGiantShipNow() {
+    const ship = this.world.createShip('GIANT_SHIP');
+    // Dock immediately in any open unlocked berth, otherwise push to front of queue
+    let docked = false;
+    for (let i = this.world.berths.length - 1; i >= 0; i -= 1) {
+      if (this.world.berths[i].unlocked && !this.world.berths[i].ship) {
+        this.world.berths[i].ship = ship;
+        docked = true;
+        break;
+      }
+    }
+    if (!docked) {
+      this.world.shipQueue.unshift(ship);
+    }
+    this.emitEvent({ type: 'giant_ship_spawned', shipName: ship.name });
+    return ship;
+  }
+
+  unlockAllPads() {
+    for (let i = 0; i < this.world.pads.length; i += 1) {
+      const pad = this.world.pads[i];
+      while (pad.level < pad.maxLevel) {
+        this.applyPadUnlock(pad);
+      }
+    }
+  }
+
+  loadMobileMidGame() {
+    this.reset(2026);
+    const ids = ['pad_winch1', 'pad_porter1', 'pad_cap1', 'pad_warehouse', 'pad_bay3', 'pad_road_main', 'pad_berth2', 'pad_garage', 'pad_forklift2'];
+    for (let i = 0; i < ids.length; i += 1) {
+      const pad = this.world.getPad(ids[i]);
+      if (pad && pad.level === 0) this.applyPadUnlock(pad);
+    }
+    this.cash = 380;
+    this.foreman.x = 300;
+    this.foreman.y = 740;
+    for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
+      const L = MOBILE_CONFIG.CARGO_KEYS[i];
+      for (let k = 0; k < 5; k += 1) this.world.bins[L].push(this.world.createCargo(L, 'CRATE', k === 0 && L === 'S'));
+    }
+    this.world.berths[1].ship = this.world.createShip('CRATE_SHIP');
+    this.updateAct();
+  }
+
+  loadMobileMegaPort() {
+    this.reset(4040);
+    this.unlockAllPads();
+    this.cash = 2500;
+    this.foreman.x = 460;
+    this.foreman.y = 740;
+    // Fill 3 berths with Giant Ships + healthy starting TEU buffer
+    this.world.berths.forEach((b, i) => {
+      b.unlocked = true;
+      b.hasWinch = true;
+      b.hasGantry = true;
+      b.ship = this.world.createShip('GIANT_SHIP');
+      b.staging = [];
+      for (let k = 0; k < 10; k += 1) {
+        const L = MOBILE_CONFIG.CARGO_KEYS[(k + i) % 4];
+        b.staging.push(this.world.createCargo(L, 'TEU', false));
+      }
+    });
+    this.world.shipQueue = [this.world.createShip('GIANT_SHIP'), this.world.createShip('GIANT_SHIP')];
+    for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
+      const L = MOBILE_CONFIG.CARGO_KEYS[i];
+      this.world.bins[L] = [];
+      for (let k = 0; k < 12; k += 1) this.world.bins[L].push(this.world.createCargo(L, 'TEU', false));
+    }
+    // Keep all trucks as fresh Semi-Trucks and spawn Train
+    for (let i = 0; i < this.world.truckBays.length; i += 1) {
+      this.world.truckBays[i].unlocked = true;
+      this.world.spawnTruckOrder(this.world.truckBays[i]);
+    }
+    this.world.spawnRailTrain(28);
+    this.updateAct();
+  }
+
+  step(dt = MOBILE_CONFIG.FIXED_DT) {
+    if (this.bankrupt) return;
+    this.time += dt;
+    this.roadNetwork.beginStep(dt);
+
+    this.foreman.update(dt, this.world, this.roadNetwork);
+    this.processForemanInteractions(dt);
+
+    const demurrageDrain = this.world.updateShipsAndBerths(dt, this.foreman, (e) => {
+      if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
+        this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
+      }
+      this.emitEvent(e);
+    });
+    const vipPenalty = this.world.updateVipTimers(dt, (e) => this.emitEvent(e));
+
+    if (this.world.autoBankUnlocked) {
+      this.world.autoBankTimer -= dt;
+      if (this.world.autoBankTimer <= 0) {
+        this.world.autoBankTimer = MOBILE_CONFIG.PAYOUTS.AUTO_BANK_INTERVAL;
+        const swept = this.world.sweepAllCash();
+        if (swept > 0) {
+          this.recordCashGain(swept);
+          this.emitEvent({ type: 'autobank_sweep', amount: swept });
+        }
+      }
+    }
+
+    this.fleet.update(dt, this.world, this.roadNetwork, (e) => {
+      if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
+        this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
+      }
+      this.emitEvent(e);
+    });
+
+    const drain = demurrageDrain + vipPenalty;
+    if (drain > 0) {
+      this.cash -= drain;
+    }
+
+    if (this.cash < MOBILE_CONFIG.BANKRUPTCY_THRESHOLD) {
+      this.bankrupt = true;
+      this.emitEvent({ type: 'bankrupt', cash: this.cash });
+    }
+
+    // Update rolling 60s throughput metrics
+    const cutoff = this.time - 60;
+    while (this.cashWindow.length > 0 && this.cashWindow[0].t < cutoff) this.cashWindow.shift();
+    while (this.unitWindow.length > 0 && this.unitWindow[0].t < cutoff) this.unitWindow.shift();
+    const span = Math.max(5, Math.min(60, this.time));
+    let sumCash = 0;
+    for (let i = 0; i < this.cashWindow.length; i += 1) sumCash += this.cashWindow[i].v;
+    let sumUnits = 0;
+    for (let i = 0; i < this.unitWindow.length; i += 1) sumUnits += this.unitWindow[i].v;
+    this.metrics.netCashPerMin = (sumCash / span) * 60;
+    this.metrics.unitsPerMin = (sumUnits / span) * 60;
+    this.metrics.avgCongestion = this.roadNetwork.getAverageCongestion();
+  }
+
+  toJSON() {
+    return {
+      version: 1,
+      seed: this.seed,
+      time: this.time,
+      cash: this.cash,
+      act: this.act,
+      bankrupt: this.bankrupt,
+      bailoutUsed: this.bailoutUsed,
+      foreman: this.foreman.toJSON(),
+      roadNetwork: this.roadNetwork.toJSON(),
+      world: this.world.toJSON(),
+      fleet: this.fleet.toJSON(),
+    };
+  }
+
+  loadFromJSON(data) {
+    if (!data) return false;
+    this.seed = (data.seed || 1337) >>> 0;
+    this.rng = mulberry32(this.seed);
+    this.time = Number.isFinite(data.time) ? data.time : 0;
+    this.cash = Number.isFinite(data.cash) ? data.cash : MOBILE_CONFIG.STARTING_CASH;
+    this.act = data.act || 1;
+    this.bankrupt = Boolean(data.bankrupt);
+    this.bailoutUsed = Boolean(data.bailoutUsed);
+    this.foreman = Foreman.fromJSON(data.foreman);
+    this.roadNetwork.loadFromJSON(data.roadNetwork);
+    this.world.loadFromJSON(data.world);
+    this.world.rng = this.rng;
+    this.fleet.loadFromJSON(data.fleet);
+    this.events = [];
+    this.cashWindow = [];
+    this.unitWindow = [];
+    return true;
+  }
+}

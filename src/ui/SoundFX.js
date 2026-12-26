@@ -1,0 +1,103 @@
+/**
+ * Procedural WebAudio micro-SFX synthesizer for Hambourg Mobile.
+ * Zero external audio assets; unlocked on first pointer/key gesture.
+ */
+const MUTE_KEY = 'hambourg_mobile_mute';
+
+export class SoundFX {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+    try {
+      this.muted = window.localStorage.getItem(MUTE_KEY) === '1';
+    } catch {
+      this.muted = false;
+    }
+    this.lastPickupSound = 0;
+  }
+
+  unlock() {
+    try {
+      if (!this.ctx) {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return;
+        this.ctx = new AudioCtor();
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    } catch {
+      // Ignore in restricted or headless browsers
+    }
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    try {
+      window.localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+    if (!this.muted) this.unlock();
+    return this.muted;
+  }
+
+  playTone(freq, duration, type = 'sine', gainPeak = 0.08, freqEnd = null, delay = 0) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const now = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (freqEnd !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch {
+      // Ignore audio scheduling errors
+    }
+  }
+
+  playEvents(events) {
+    if (this.muted || !this.ctx || !Array.isArray(events) || events.length === 0) return;
+    for (let i = 0; i < events.length; i += 1) {
+      const e = events[i];
+      if (e.type === 'pickup') {
+        const now = performance.now();
+        if (now - this.lastPickupSound > 45) {
+          this.lastPickupSound = now;
+          const step = Math.min(10, (e.stackLen || 1) - 1);
+          const f = 320 * Math.pow(1.075, step);
+          this.playTone(f, 0.085, 'triangle', 0.07, f * 1.18);
+        }
+      } else if (e.type === 'deliver' || e.type === 'warehouse_deposit') {
+        this.playTone(190, 0.075, 'sine', 0.055, 110);
+      } else if (e.type === 'cash_pickup' || e.type === 'autobank_sweep') {
+        this.playTone(760, 0.09, 'sine', 0.06, 980, 0);
+        this.playTone(1040, 0.14, 'triangle', 0.055, 1320, 0.045);
+      } else if (e.type === 'truck_dispatched') {
+        this.playTone(185, 0.18, 'sawtooth', 0.032, 185, 0);
+        this.playTone(233, 0.22, 'sawtooth', 0.028, 233, 0.02);
+      } else if (e.type === 'train_dispatched') {
+        this.playTone(146, 0.34, 'sawtooth', 0.036, 146, 0);
+        this.playTone(220, 0.34, 'sawtooth', 0.03, 220, 0.03);
+      } else if (e.type === 'pad_unlocked') {
+        this.playTone(523, 0.12, 'triangle', 0.08, 523, 0);
+        this.playTone(659, 0.14, 'triangle', 0.08, 659, 0.08);
+        this.playTone(784, 0.26, 'triangle', 0.09, 1046, 0.16);
+      } else if (e.type === 'vip_delivered') {
+        this.playTone(880, 0.12, 'triangle', 0.07, 1175, 0);
+        this.playTone(1318, 0.22, 'sine', 0.07, 1568, 0.08);
+      } else if (e.type === 'vip_missed') {
+        this.playTone(220, 0.2, 'square', 0.03, 140);
+      }
+    }
+  }
+}

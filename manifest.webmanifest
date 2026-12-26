@@ -1,0 +1,10 @@
+{
+  "name": "Hambourg Mobile — Pocket Port Tycoon",
+  "short_name": "Hambourg",
+  "description": "Haul crates, sort cargo, pave roads, and scale from a lone dockworker to an automated mega-port!",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#163B52",
+  "theme_color": "#163B52"
+}
