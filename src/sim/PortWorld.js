@@ -125,6 +125,14 @@ export class PortWorld {
         out.push(MOBILE_CONFIG.WAREHOUSE.pillars[i]);
       }
     }
+    for (let i = 0; i < this.truckBays.length; i += 1) {
+      if (this.truckBays[i].unlocked) {
+        out.push(MOBILE_CONFIG.TRUCK_BAYS[i].truckRect);
+      }
+    }
+    if (this.railUnlocked) {
+      out.push(MOBILE_CONFIG.RAIL_TERMINAL.trackRect);
+    }
     return out;
   }
 
@@ -457,8 +465,8 @@ export class PortWorld {
         }
       }
       remaining -= piece;
-      const ox = (this.rng() - 0.5) * 44;
-      const oy = (this.rng() - 0.5) * 20;
+      const ox = (this.rng() - 0.5) * 26;
+      const oy = (this.rng() - 0.5) * 18;
       this.cashBills.push({
         id: this.nextBillId++,
         x: x + ox,

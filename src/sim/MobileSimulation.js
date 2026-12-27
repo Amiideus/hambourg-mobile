@@ -836,9 +836,10 @@ export class MobileSimulation {
       const bay = this.world.truckBays[i];
       if (!bay.unlocked || !bay.order) continue;
       const lp = MOBILE_CONFIG.TRUCK_BAYS[i].loadingPad;
+      const cp = MOBILE_CONFIG.TRUCK_BAYS[i].cashPad;
       const tr = MOBILE_CONFIG.TRUCK_BAYS[i].truckRect;
-      if (rectContains(lp, f.x, f.y, 58) || rectContains(tr, f.x, f.y, 52)) {
-        const d = Math.hypot(lp.x + lp.w * 0.5 - f.x, lp.y + lp.h * 0.5 - f.y);
+      if (rectContains(lp, f.x, f.y, 44) || rectContains(cp, f.x, f.y, 24)) {
+        const d = Math.hypot(tr.x + tr.w * 0.5 - f.x, lp.y + lp.h * 0.5 - f.y);
         if (d < bestDist) {
           bestDist = d;
           const prev = this.world.getEarlyLaunchPreview(bay.order);

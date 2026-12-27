@@ -883,77 +883,130 @@ export class MobileRenderer {
         continue;
       }
 
-      // Cash pad
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.2)';
+      // Front split service zone: subtle shared apron frame
+      ctx.fillStyle = 'rgba(15, 29, 43, 0.25)';
+      drawRoundedRect(ctx, lp.x - 2, lp.y - 2, tr.w + 4, lp.h + 4, 10);
+      ctx.fill();
+
+      // Left half: Deliver / Load pad
+      const hasOrder = Boolean(bay.order);
+      ctx.fillStyle = hasOrder ? 'rgba(15, 29, 43, 0.72)' : 'rgba(15, 29, 43, 0.45)';
+      drawRoundedRect(ctx, lp.x, lp.y, lp.w, lp.h, 8);
+      ctx.fill();
+      ctx.strokeStyle = hasOrder ? '#F4D35E' : '#64748B';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Mini crate icon + DROP ↓ label inside Deliver half
+      const lcx = lp.x + lp.w * 0.5;
+      ctx.fillStyle = hasOrder ? '#F4D35E' : '#94A3B8';
+      drawRoundedRect(ctx, lcx - 8, lp.y + 8, 16, 14, 3);
+      ctx.fill();
+      ctx.strokeStyle = hasOrder ? '#14213D' : '#475569';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(lcx - 8, lp.y + 15);
+      ctx.lineTo(lcx + 8, lp.y + 15);
+      ctx.moveTo(lcx, lp.y + 8);
+      ctx.lineTo(lcx, lp.y + 22);
+      ctx.stroke();
+      ctx.font = '800 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('DROP ↓', lcx, lp.y + 38);
+
+      // Right half: Cash pickup pad
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
       drawRoundedRect(ctx, cp.x, cp.y, cp.w, cp.h, 8);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(110, 231, 183, 0.65)';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = 'rgba(110, 231, 183, 0.8)';
+      ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(209, 250, 229, 0.72)';
-      ctx.font = '800 11px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#D1FAE5';
+      ctx.font = '800 12px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('$$$', cp.x + cp.w * 0.5, cp.y + cp.h * 0.5);
 
-      // Loading pad
-      ctx.fillStyle = 'rgba(15, 29, 43, 0.62)';
-      drawRoundedRect(ctx, lp.x, lp.y, lp.w, lp.h, 8);
+      // Recessed dock-well outline for solid truck bay
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 29, 43, 0.35)';
+      drawRoundedRect(ctx, tr.x, tr.y, tr.w, tr.h, 10);
       ctx.fill();
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 1.8;
       ctx.stroke();
+      ctx.restore();
 
-      // Required cargo slots inside loading pad
-      if (bay.order) {
-        const slots = bay.order.slots;
-        const sw = slots.length <= 2 ? 46 : 31;
-        const gap = slots.length <= 2 ? 14 : 4;
-        const totalW = slots.length * sw + (slots.length - 1) * gap;
-        const startX = lp.x + (lp.w - totalW) * 0.5;
-        const sy = lp.y + (lp.h - 32) * 0.5;
-        for (let s = 0; s < slots.length; s += 1) {
-          const sl = slots[s];
-          const ct = MOBILE_CONFIG.CARGO_TYPES[sl.letter];
-          const sx = startX + s * (sw + gap);
-          if (sl.filled) {
-            this.drawCargoUnit(ctx, sx, sy, 30, sl.letter, bay.order.kind, false);
-          } else {
-            ctx.fillStyle = 'rgba(255,255,255,0.08)';
-            drawRoundedRect(ctx, sx, sy, sw, 30, 5);
-            ctx.fill();
-            ctx.save();
-            ctx.setLineDash([4, 3]);
-            ctx.strokeStyle = ct.bg;
-            ctx.lineWidth = 2.2;
-            ctx.stroke();
-            ctx.restore();
-            ctx.fillStyle = ct.bg;
-            ctx.font = '800 15px "JetBrains Mono", monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(sl.letter, sx + sw * 0.5, sy + 15.5);
+      // Solid truck vehicle body (cargo bed with slots + hood & cab), slides smoothly
+      const slideY = this.baySlideY[i] || 0;
+      if (bay.order || slideY > 0.5) {
+        const bedX = tr.x + 2;
+        const bedY = tr.y + slideY;
+        const bedW = tr.w - 4;
+        const bedH = 64;
+
+        // Cargo bed
+        ctx.fillStyle = '#1E293B';
+        drawRoundedRect(ctx, bedX, bedY, bedW, bedH, 8);
+        ctx.fill();
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Required cargo slots mounted visually on the truck bed
+        if (bay.order) {
+          const slots = bay.order.slots;
+          const sw = slots.length <= 2 ? 46 : 31;
+          const gap = slots.length <= 2 ? 14 : 4;
+          const totalW = slots.length * sw + (slots.length - 1) * gap;
+          const startX = bedX + (bedW - totalW) * 0.5;
+          const sy = bedY + (bedH - 30) * 0.5;
+          for (let s = 0; s < slots.length; s += 1) {
+            const sl = slots[s];
+            const ct = MOBILE_CONFIG.CARGO_TYPES[sl.letter];
+            const sx = startX + s * (sw + gap);
+            if (sl.filled) {
+              this.drawCargoUnit(ctx, sx, sy, 30, sl.letter, bay.order.kind, false);
+            } else {
+              ctx.fillStyle = 'rgba(255,255,255,0.08)';
+              drawRoundedRect(ctx, sx, sy, sw, 30, 5);
+              ctx.fill();
+              ctx.save();
+              ctx.setLineDash([4, 3]);
+              ctx.strokeStyle = ct.bg;
+              ctx.lineWidth = 2.2;
+              ctx.stroke();
+              ctx.restore();
+              ctx.fillStyle = ct.bg;
+              ctx.font = '800 15px "JetBrains Mono", monospace';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(sl.letter, sx + sw * 0.5, sy + 15.5);
+            }
           }
         }
-      }
 
-      // Truck vehicle hull below loading pad (smoothly slides down when respawning)
-      const slideY = this.baySlideY[i] || 0;
-      ctx.fillStyle = bay.order && bay.order.isSemi ? '#1E3A5F' : '#E2E8F0';
-      drawRoundedRect(ctx, tr.x + 10, tr.y + slideY, tr.w - 20, tr.h - 22, 8);
-      ctx.fill();
-      ctx.fillStyle = '#0F1D2B';
-      ctx.fillRect(tr.x + 18, tr.y + slideY + 12, tr.w - 36, 12);
-      // Cab
-      ctx.fillStyle = bay.order && bay.order.isSemi ? '#FF9F1C' : '#E84855';
-      drawRoundedRect(ctx, tr.x + 26, tr.y + slideY + tr.h - 26, tr.w - 52, 24, 6);
-      ctx.fill();
-      if (!bay.order) {
+        // Trailer/chassis connector & hood
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(tr.x + tr.w * 0.5 - 18, tr.y + 62 + slideY, 36, 8);
+        ctx.fillStyle = bay.order && bay.order.isSemi ? '#1E3A5F' : '#E2E8F0';
+        drawRoundedRect(ctx, tr.x + 12, tr.y + 66 + slideY, tr.w - 24, 48, 8);
+        ctx.fill();
+        // Windshield
+        ctx.fillStyle = '#0F1D2B';
+        ctx.fillRect(tr.x + 20, tr.y + 76 + slideY, tr.w - 40, 12);
+        // Cab front bumper
+        ctx.fillStyle = bay.order && bay.order.isSemi ? '#FF9F1C' : '#E84855';
+        drawRoundedRect(ctx, tr.x + 28, tr.y + 110 + slideY, tr.w - 56, 24, 6);
+        ctx.fill();
+      } else {
         ctx.fillStyle = 'rgba(244,241,222,0.85)';
         ctx.font = '700 11px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('NEXT TRUCK...', tr.x + tr.w * 0.5, tr.y + 30);
+        ctx.fillText('NEXT TRUCK...', tr.x + tr.w * 0.5, tr.y + tr.h * 0.45);
       }
     }
   }

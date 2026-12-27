@@ -300,26 +300,51 @@ export class FleetManager {
     let chosenLetter = null;
     let chosenKind = null;
     const prio = world.priorityLetter;
+    const demand = world.getActiveDemandCounts();
+    const hasBinRoom = (c) => {
+      const bCap = c.kind === 'TEU' ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
+      return world.bins[c.letter].length < bCap;
+    };
     for (let i = 0; i < world.berths.length; i += 1) {
       const b = world.berths[i];
       if (!b.unlocked || b.staging.length === 0) continue;
-      let sample = b.staging[b.staging.length - 1];
+      let sample = null;
       let hasPrio = false;
       if (prio) {
-        const prioItem = b.staging.find((c) => {
-          if (c.letter !== prio) return false;
-          const bCap = c.kind === 'TEU' ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
-          return world.bins[prio].length < bCap;
-        });
-        if (prioItem) {
-          sample = prioItem;
-          hasPrio = true;
+        for (let k = b.staging.length - 1; k >= 0; k -= 1) {
+          const c = b.staging[k];
+          if (c.letter === prio && hasBinRoom(c)) {
+            sample = c;
+            hasPrio = true;
+            break;
+          }
         }
       }
-      const binCap = sample.kind === 'TEU'
-        ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin
-        : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
-      if (world.bins[sample.letter].length >= binCap) continue;
+      if (!sample) {
+        let bestDemand = 0;
+        let bestBinLen = Infinity;
+        for (let k = b.staging.length - 1; k >= 0; k -= 1) {
+          const c = b.staging[k];
+          if (!hasBinRoom(c)) continue;
+          const d = demand[c.letter] || 0;
+          const binLen = world.bins[c.letter].length;
+          if (d > bestDemand || (d > 0 && d === bestDemand && binLen < bestBinLen)) {
+            bestDemand = d;
+            bestBinLen = binLen;
+            sample = c;
+          }
+        }
+      }
+      if (!sample) {
+        for (let k = b.staging.length - 1; k >= 0; k -= 1) {
+          const c = b.staging[k];
+          if (hasBinRoom(c)) {
+            sample = c;
+            break;
+          }
+        }
+      }
+      if (!sample) continue;
       const cap = sample.kind === 'TEU' ? MOBILE_CONFIG.BERTHS[i].maxTeu : MOBILE_CONFIG.BERTHS[i].maxCrates;
       const score = (b.staging.length / cap) + (hasPrio ? 2.0 : 0);
       if (score > fullestScore) {
@@ -461,7 +486,11 @@ export class FleetManager {
           let idx = berth.staging.findIndex((c) => c.letter === t.letter && c.kind === t.kind && c.vip);
           if (idx < 0) idx = berth.staging.findIndex((c) => c.letter === t.letter && c.kind === t.kind);
           if (idx < 0 && t.sourceType === 'BERTH_SWEEP') {
-            idx = berth.staging.findIndex((c) => c.kind === t.kind);
+            idx = berth.staging.findIndex((c) => {
+              if (c.kind !== t.kind) return false;
+              const bCap = c.kind === 'TEU' ? MOBILE_CONFIG.WAREHOUSE.maxTeuPerBin : MOBILE_CONFIG.WAREHOUSE.maxCratesPerBin;
+              return world.bins[c.letter].length < bCap;
+            });
           }
           if (idx < 0) break;
           unit.stack.push(berth.staging.splice(idx, 1)[0]);
