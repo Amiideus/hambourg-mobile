@@ -478,6 +478,116 @@ export class MobileSimulation {
     }
   }
 
+  chooseForemanBerthPickupIndex(staging) {
+    const f = this.foreman;
+    if (!Array.isArray(staging) || staging.length === 0) return -1;
+
+    const keys = MOBILE_CONFIG.CARGO_KEYS;
+    const carriedCrate = { S: 0, F: 0, T: 0, Z: 0 };
+    const carriedTeu = { S: 0, F: 0, T: 0, Z: 0 };
+    for (let i = 0; i < f.stack.length; i += 1) {
+      const item = f.stack[i];
+      if (!Object.prototype.hasOwnProperty.call(carriedCrate, item.letter)) continue;
+      if (item.kind === 'TEU') carriedTeu[item.letter] += 1;
+      else carriedCrate[item.letter] += 1;
+    }
+
+    const truckCrateNeed = { S: 0, F: 0, T: 0, Z: 0 };
+    const truckTeuNeed = { S: 0, F: 0, T: 0, Z: 0 };
+    const minTruckRemCrate = { S: Infinity, F: Infinity, T: Infinity, Z: Infinity };
+    const minTruckRemTeu = { S: Infinity, F: Infinity, T: Infinity, Z: Infinity };
+
+    for (let i = 0; i < this.world.truckBays.length; i += 1) {
+      const bay = this.world.truckBays[i];
+      if (!bay.unlocked || !bay.order) continue;
+      const slots = bay.order.slots;
+      let rem = 0;
+      for (let s = 0; s < slots.length; s += 1) {
+        if (!slots[s].filled) rem += 1;
+      }
+      if (rem === 0) continue;
+      const isTeu = bay.order.kind === 'TEU';
+      const needMap = isTeu ? truckTeuNeed : truckCrateNeed;
+      const minRemMap = isTeu ? minTruckRemTeu : minTruckRemCrate;
+      for (let s = 0; s < slots.length; s += 1) {
+        const slot = slots[s];
+        if (slot.filled) continue;
+        const L = slot.letter;
+        needMap[L] += 1;
+        if (rem < minRemMap[L]) minRemMap[L] = rem;
+      }
+    }
+
+    const railTeuNeed = { S: 0, F: 0, T: 0, Z: 0 };
+    if (this.world.railUnlocked && this.world.railTrain) {
+      const slots = this.world.railTrain.slots;
+      for (let s = 0; s < slots.length; s += 1) {
+        if (!slots[s].filled) railTeuNeed[slots[s].letter] += 1;
+      }
+    }
+
+    // Subtract what the Foreman is already carrying so multiple missing letters are picked
+    for (let i = 0; i < keys.length; i += 1) {
+      const L = keys[i];
+      truckCrateNeed[L] = Math.max(0, truckCrateNeed[L] - carriedCrate[L]);
+      let remTeu = carriedTeu[L];
+      if (remTeu > 0) {
+        const useTruckTeu = Math.min(remTeu, truckTeuNeed[L]);
+        truckTeuNeed[L] -= useTruckTeu;
+        remTeu -= useTruckTeu;
+      }
+      if (remTeu > 0) {
+        const useTruckCrate = Math.min(remTeu, truckCrateNeed[L]);
+        truckCrateNeed[L] -= useTruckCrate;
+        remTeu -= useTruckCrate;
+      }
+      if (remTeu > 0) {
+        railTeuNeed[L] = Math.max(0, railTeuNeed[L] - remTeu);
+      }
+    }
+
+    const prioLetter = this.world.priorityLetter;
+    let bestIdx = -1;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < staging.length; i += 1) {
+      const c = staging[i];
+      if (!f.canAccept(c.kind)) continue;
+      const L = c.letter;
+      const isTeu = c.kind === 'TEU';
+      const tNeed = isTeu
+        ? (truckTeuNeed[L] > 0 ? truckTeuNeed[L] : truckCrateNeed[L])
+        : truckCrateNeed[L];
+      const rNeed = isTeu ? railTeuNeed[L] : 0;
+
+      let score;
+      if (tNeed > 0) {
+        const minRem = isTeu
+          ? Math.min(minTruckRemTeu[L], minTruckRemCrate[L])
+          : minTruckRemCrate[L];
+        score = 10000
+          + (c.vip ? 2000 : 0)
+          + (Number.isFinite(minRem) ? Math.max(0, 10 - minRem) * 100 : 0)
+          + (prioLetter === L ? 50 : 0)
+          + Math.min(20, tNeed) * 10;
+      } else if (rNeed > 0) {
+        score = 5000
+          + (c.vip ? 1000 : 0)
+          + (prioLetter === L ? 50 : 0)
+          + Math.min(32, rNeed) * 10;
+      } else {
+        score = (c.vip ? 500 : 0) + (prioLetter === L ? 50 : 0);
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    return bestIdx;
+  }
+
   processForemanInteractions(dt) {
     const f = this.foreman;
 
@@ -683,8 +793,7 @@ export class MobileSimulation {
       if (!berth.unlocked || berth.staging.length === 0) continue;
       const pad = MOBILE_CONFIG.BERTHS[i].stagingPad;
       if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
-        let idx = berth.staging.findIndex((c) => c.vip && f.canAccept(c.kind));
-        if (idx < 0) idx = berth.staging.findIndex((c) => f.canAccept(c.kind));
+        const idx = this.chooseForemanBerthPickupIndex(berth.staging);
         if (idx >= 0) {
           const item = berth.staging.splice(idx, 1)[0];
           f.pushCargo(item);
