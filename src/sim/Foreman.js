@@ -28,6 +28,7 @@ export class Foreman {
     this.carryTeuCap = cfg.baseTeuCap;
     this.hasExo = false;
     this.speedMultiplier = 1;
+    this.vipSprintTimer = 0;
     this.stats = {
       unitsPicked: 0,
       unitsDelivered: 0,
@@ -95,8 +96,12 @@ export class Foreman {
 
   update(dt, world, roadNetwork) {
     const cfg = MOBILE_CONFIG.FOREMAN;
+    if (this.vipSprintTimer > 0) {
+      this.vipSprintTimer = Math.max(0, this.vipSprintTimer - dt);
+    }
     const roadMult = roadNetwork ? roadNetwork.getSpeedMultiplier(this.x, this.y, 'FOREMAN', false) : 1;
-    const maxSpeed = cfg.baseSpeed * this.speedMultiplier * (this.hasExo ? cfg.exoSpeedMultiplier : 1) * roadMult;
+    const sprintMult = this.vipSprintTimer > 0 ? (cfg.vipSprintMultiplier || 1.35) : 1;
+    const maxSpeed = cfg.baseSpeed * this.speedMultiplier * sprintMult * (this.hasExo ? cfg.exoSpeedMultiplier : 1) * roadMult;
 
     const targetVx = this.inputX * maxSpeed;
     const targetVy = this.inputY * maxSpeed;
@@ -179,6 +184,7 @@ export class Foreman {
       carryTeuCap: this.carryTeuCap,
       hasExo: this.hasExo,
       speedMultiplier: this.speedMultiplier,
+      vipSprintTimer: this.vipSprintTimer,
       stats: { ...this.stats },
     };
   }
@@ -194,6 +200,7 @@ export class Foreman {
     f.carryTeuCap = Number.isFinite(data.carryTeuCap) ? data.carryTeuCap : f.carryTeuCap;
     f.hasExo = Boolean(data.hasExo);
     f.speedMultiplier = Number.isFinite(data.speedMultiplier) ? data.speedMultiplier : 1;
+    f.vipSprintTimer = Number.isFinite(data.vipSprintTimer) ? data.vipSprintTimer : 0;
     if (data.stats) {
       f.stats = {
         unitsPicked: data.stats.unitsPicked || 0,

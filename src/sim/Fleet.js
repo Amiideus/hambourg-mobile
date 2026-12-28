@@ -39,12 +39,14 @@ export class RoadNetwork {
     }
   }
 
-  beginStep(dt) {
+  beginStep(dt, congestionMult = 1.0) {
     const cfg = MOBILE_CONFIG.CONGESTION;
     const blend = Math.min(1, dt * cfg.smoothing);
+    const mult = Number.isFinite(congestionMult) ? congestionMult : 1.0;
     for (let i = 0; i < this.segments.length; i += 1) {
       const seg = this.segments[i];
-      seg.density += (seg.rawLoad - seg.density) * blend;
+      const targetDensity = seg.rawLoad * mult;
+      seg.density += (targetDensity - seg.density) * blend;
       seg.rawLoad = 0;
       seg.congestionRatio = seg.capacity > 0 ? seg.density / seg.capacity : 0;
       if (seg.density <= cfg.asphaltFullUntilDensity) {
@@ -71,7 +73,9 @@ export class RoadNetwork {
   }
 
   getSpeedMultiplier(x, y, unitKind, addLoad = true) {
-    if (unitKind === 'FOREMAN') return 1.0;
+    if (unitKind === 'FOREMAN') {
+      return this.getSegmentAt(x, y) ? MOBILE_CONFIG.FOREMAN.asphaltSpeedMultiplier : 1.0;
+    }
     const unitCfg = MOBILE_CONFIG.FLEET[unitKind];
     if (!unitCfg) return 1.0;
     const seg = this.getSegmentAt(x, y);

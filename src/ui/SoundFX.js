@@ -156,6 +156,14 @@ export class SoundFX {
         this.playTone(523, 0.15, 'triangle', 0.08, 659, 0.12);
         this.playTone(784, 0.32, 'triangle', 0.09, 1046, 0.24);
         this.vibrate([18, 28, 24]);
+      } else if (e.type === 'flagship_arrived') {
+        this.playTone(98, 0.55, 'sawtooth', 0.045, 92, 0);
+        this.playTone(146, 0.55, 'sawtooth', 0.032, 138, 0.04);
+        this.vibrate([24, 36, 30]);
+      } else if (e.type === 'flagship_drop') {
+        this.playTone(784, 0.1, 'triangle', 0.075, 1046, 0);
+        this.playTone(1046, 0.18, 'sine', 0.08, 1568, 0.07);
+        this.vibrate(14);
       } else if (e.type === 'flagship_complete') {
         this.playTone(523, 0.14, 'triangle', 0.08, 523, 0);
         this.playTone(659, 0.14, 'triangle', 0.08, 659, 0.1);

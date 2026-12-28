@@ -54,6 +54,7 @@ export class MobileSimulation {
     this.overclockActivations = 0;
     this.prioritySwitchDwell = { letter: null, dwell: 0, locked: false };
     const fTarget = charter.perLetter;
+    const tideSec = MOBILE_CONFIG.ENDGAME.FLAGSHIP_TIDE_SEC;
     this.flagship = {
       active: false,
       completed: false,
@@ -65,6 +66,13 @@ export class MobileSimulation {
       totalTarget: fTarget * 4,
       completedAtTime: null,
       peakTeuPerMin: 0,
+      tideTimer: tideSec,
+      tideMaxTimer: tideSec,
+      inDemurrage: false,
+      demurrageSec: 0,
+      sRank: false,
+      departing: false,
+      departTimer: 0,
     };
     this.metrics = {
       unitsPerMin: 0,
@@ -166,6 +174,13 @@ export class MobileSimulation {
       flagship: `TITAN-${portIndex}`,
       perLetter: last.perLetter + extra * 10,
       payoutMult: Number((last.payoutMult + extra * 0.45).toFixed(2)),
+      modLabel: last.modLabel,
+      craneMult: last.craneMult,
+      congestionMult: last.congestionMult,
+      trainRespawnSec: last.trainRespawnSec,
+      allTrainsGolden: last.allTrainsGolden,
+      skewChance: last.skewChance,
+      vipMult: last.vipMult,
       waterTop: last.waterTop,
       waterMid: last.waterMid,
       waterLow: last.waterLow,
@@ -269,8 +284,12 @@ export class MobileSimulation {
     if (fs.totalDelivered >= fs.totalTarget) {
       fs.completed = true;
       fs.completedAtTime = this.time;
-      this.blueprints.points += 1;
-      this.blueprints.totalEarned += 1;
+      fs.sRank = fs.tideTimer > 0;
+      const bpAwarded = fs.sRank ? 2 : 1;
+      this.blueprints.points += bpAwarded;
+      this.blueprints.totalEarned += bpAwarded;
+      fs.departing = true;
+      fs.departTimer = 1.4;
       const charter = this.getPortCharter();
       this.emitEvent({
         type: 'flagship_complete',
@@ -280,6 +299,8 @@ export class MobileSimulation {
         portIndex: this.portIndex,
         city: charter.city,
         flagshipName: charter.flagship,
+        sRank: fs.sRank,
+        bpAwarded,
       });
     }
   }
@@ -462,6 +483,7 @@ export class MobileSimulation {
 
   updateAct() {
     const prevAct = this.act;
+    const wasFlagActive = this.flagship.active;
     if (this.world.railUnlocked || this.world.berths[2].unlocked) {
       this.act = 4;
       if (this.world.railUnlocked && this.world.berths[2].unlocked) {
@@ -473,6 +495,21 @@ export class MobileSimulation {
       this.act = 2;
     } else {
       this.act = 1;
+    }
+    this.world.flagshipActive = Boolean(this.flagship.active);
+    if (this.flagship.active && !wasFlagActive) {
+      const tideSec = MOBILE_CONFIG.ENDGAME.FLAGSHIP_TIDE_SEC;
+      this.flagship.tideTimer = tideSec;
+      this.flagship.tideMaxTimer = tideSec;
+      this.flagship.inDemurrage = false;
+      this.flagship.demurrageSec = 0;
+      const dropC = MOBILE_CONFIG.ENDGAME.FLAGSHIP_QUAY.dropPad;
+      this.emitEvent({
+        type: 'flagship_arrived',
+        name: this.flagship.name,
+        x: dropC.x + dropC.w * 0.5,
+        y: 200,
+      });
     }
     if (this.act > prevAct) {
       this.emitEvent({ type: 'act_up', act: this.act, prevAct });
@@ -497,6 +534,8 @@ export class MobileSimulation {
     const truckTeuNeed = { S: 0, F: 0, T: 0, Z: 0 };
     const minTruckRemCrate = { S: Infinity, F: Infinity, T: Infinity, Z: Infinity };
     const minTruckRemTeu = { S: Infinity, F: Infinity, T: Infinity, Z: Infinity };
+    const rushCrateLetters = { S: false, F: false, T: false, Z: false };
+    const rushTeuLetters = { S: false, F: false, T: false, Z: false };
 
     for (let i = 0; i < this.world.truckBays.length; i += 1) {
       const bay = this.world.truckBays[i];
@@ -510,12 +549,14 @@ export class MobileSimulation {
       const isTeu = bay.order.kind === 'TEU';
       const needMap = isTeu ? truckTeuNeed : truckCrateNeed;
       const minRemMap = isTeu ? minTruckRemTeu : minTruckRemCrate;
+      const rushMap = isTeu ? rushTeuLetters : rushCrateLetters;
       for (let s = 0; s < slots.length; s += 1) {
         const slot = slots[s];
         if (slot.filled) continue;
         const L = slot.letter;
         needMap[L] += 1;
         if (rem < minRemMap[L]) minRemMap[L] = rem;
+        if (bay.order.isRush) rushMap[L] = true;
       }
     }
 
@@ -566,8 +607,10 @@ export class MobileSimulation {
         const minRem = isTeu
           ? Math.min(minTruckRemTeu[L], minTruckRemCrate[L])
           : minTruckRemCrate[L];
+        const isRushNeed = isTeu ? (rushTeuLetters[L] || rushCrateLetters[L]) : rushCrateLetters[L];
         score = 10000
           + (c.vip ? 2000 : 0)
+          + (isRushNeed ? 180 : 0)
           + (Number.isFinite(minRem) ? Math.max(0, 10 - minRem) * 100 : 0)
           + (prioLetter === L ? 50 : 0)
           + Math.min(20, tNeed) * 10;
@@ -722,6 +765,54 @@ export class MobileSimulation {
 
     const totalMult = this.getTotalPayoutMultiplier();
 
+    const onForemanDeliveryEvent = (e) => {
+      if (e.type === 'truck_dispatched' && !e.early) {
+        const gains = e.rush ? MOBILE_CONFIG.ENDGAME.RUSH_STREAK_GAIN : 1;
+        for (let g = 0; g < gains; g += 1) this.incrementStreak();
+      } else if (e.type === 'train_dispatched' && !e.early) {
+        this.incrementStreak();
+      } else if (e.type === 'vip_delivered' && e.byForeman) {
+        this.foreman.vipSprintTimer = MOBILE_CONFIG.FOREMAN.vipSprintDuration;
+        this.overclockTimer = Math.max(0, this.overclockTimer) + MOBILE_CONFIG.FOREMAN.vipFreeOverclockSec;
+      }
+      this.emitEvent(e);
+    };
+
+    // Direct Flagship Export Quay Drop (×2 Flagship TEU progress + instant cash!)
+    if (this.flagship.active && !this.flagship.completed && f.stack.length > 0) {
+      const fPad = MOBILE_CONFIG.ENDGAME.FLAGSHIP_QUAY.dropPad;
+      if (rectContains(fPad, f.x, f.y, f.radius * 0.5)) {
+        const item = f.popMatching((c) => (
+          c.kind === 'TEU'
+          && this.flagship.delivered[c.letter] < this.flagship.targetPerLetter
+        ));
+        if (item) {
+          this.recordFlagshipTeu(item.letter);
+          this.recordFlagshipTeu(item.letter);
+          const amt = Math.round(MOBILE_CONFIG.ENDGAME.FLAGSHIP_DIRECT_CASH * totalMult);
+          this.recordCashGain(amt);
+          if (item.vip) {
+            const vipAmt = Math.round(MOBILE_CONFIG.PAYOUTS.VIP_BONUS * 2 * totalMult);
+            this.recordCashGain(vipAmt);
+            this.foreman.vipSprintTimer = MOBILE_CONFIG.FOREMAN.vipSprintDuration;
+            this.overclockTimer = Math.max(0, this.overclockTimer) + MOBILE_CONFIG.FOREMAN.vipFreeOverclockSec;
+            this.world.stats.vipDelivered += 1;
+            this.emitEvent({ type: 'vip_delivered', bonus: vipAmt, byForeman: true });
+          }
+          this.recordUnitDelivered(1);
+          f.transferCooldown = MOBILE_CONFIG.FOREMAN.deliverInterval;
+          this.emitEvent({
+            type: 'flagship_drop',
+            letter: item.letter,
+            amount: amt,
+            x: fPad.x + fPad.w * 0.5,
+            y: fPad.y + fPad.h * 0.5,
+          });
+          return;
+        }
+      }
+    }
+
     // Truck Bays (filtered: only matching letter slots leave Foreman's back!)
     if (f.stack.length > 0) {
       for (let i = 0; i < this.world.truckBays.length; i += 1) {
@@ -731,10 +822,7 @@ export class MobileSimulation {
         if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
           const item = f.popMatching((c) => this.world.canOrderAccept(bay.order, c));
           if (item) {
-            const reward = this.world.deliverToTruckBay(bay, item, (e) => {
-              if (e.type === 'truck_dispatched' && !e.early) this.incrementStreak();
-              this.emitEvent(e);
-            }, totalMult);
+            const reward = this.world.deliverToTruckBay(bay, item, onForemanDeliveryEvent, totalMult, true);
             if (reward > 0) {
               this.recordCashGain(reward);
               if (item.kind === 'TEU') this.recordFlagshipTeu(item.letter);
@@ -754,10 +842,7 @@ export class MobileSimulation {
       if (rectContains(pad, f.x, f.y, f.radius * 0.5)) {
         const item = f.popMatching((c) => c.kind === 'TEU' && this.world.canOrderAccept(this.world.railTrain, c));
         if (item) {
-          const reward = this.world.deliverToRail(item, (e) => {
-            if (e.type === 'train_dispatched' && !e.early) this.incrementStreak();
-            this.emitEvent(e);
-          }, totalMult);
+          const reward = this.world.deliverToRail(item, onForemanDeliveryEvent, totalMult, true);
           if (reward > 0) {
             this.recordCashGain(reward);
             this.recordFlagshipTeu(item.letter);
@@ -993,8 +1078,17 @@ export class MobileSimulation {
       this.world.spawnTruckOrder(this.world.truckBays[i]);
     }
     this.world.stats.trainsSpawned = 1;
-    this.world.spawnRailTrain(28, true);
+    this.world.spawnRailTrain(28, true, null, this.getPortCharter());
     this.updateAct();
+    this.world.flagshipActive = true;
+    const tideSec = MOBILE_CONFIG.ENDGAME.FLAGSHIP_TIDE_SEC;
+    this.flagship.tideTimer = tideSec;
+    this.flagship.tideMaxTimer = tideSec;
+    this.flagship.inDemurrage = false;
+    this.flagship.demurrageSec = 0;
+    this.flagship.sRank = false;
+    this.flagship.departing = false;
+    this.flagship.departTimer = 0;
     this.completedContractIds = MOBILE_CONFIG.ENDGAME.CONTRACTS
       .filter((c) => c.minAct < 4)
       .map((c) => c.id);
@@ -1008,14 +1102,19 @@ export class MobileSimulation {
     if (this.overclockTimer > 0) {
       this.overclockTimer = Math.max(0, this.overclockTimer - dt);
     }
+    if (this.flagship.departing && this.flagship.departTimer > 0) {
+      this.flagship.departTimer = Math.max(0, this.flagship.departTimer - dt);
+    }
+    const charter = this.getPortCharter();
+    this.world.flagshipActive = Boolean(this.flagship.active);
     const ocActive = this.overclockTimer > 0;
     const bpSpeedMult = this.getSpeedBlueprintMult();
     const totalPayoutMult = this.getTotalPayoutMultiplier();
     this.foreman.speedMultiplier = (ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_FOREMAN_MULT : 1) * bpSpeedMult;
-    const craneMult = ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_CRANE_MULT : 1;
+    const craneMult = (ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_CRANE_MULT : 1) * (charter.craneMult || 1);
     const fleetMult = (ocActive ? MOBILE_CONFIG.ENDGAME.OVERCLOCK_FLEET_MULT : 1) * bpSpeedMult;
 
-    this.roadNetwork.beginStep(dt);
+    this.roadNetwork.beginStep(dt, charter.congestionMult || 1);
     this.foreman.update(dt, this.world, this.roadNetwork);
     this.processForemanInteractions(dt);
 
@@ -1027,19 +1126,35 @@ export class MobileSimulation {
         this.recordCashGain(e.bonus);
       } else if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
         this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
-        if (!e.early) this.incrementStreak();
+        if (!e.early) {
+          const gains = (e.type === 'truck_dispatched' && e.rush) ? MOBILE_CONFIG.ENDGAME.RUSH_STREAK_GAIN : 1;
+          for (let g = 0; g < gains; g += 1) this.incrementStreak();
+        }
       }
       this.emitEvent(e);
     };
 
-    const demurrageDrain = this.world.updateShipsAndBerths(dt, this.foreman, (e) => {
+    let demurrageDrain = this.world.updateShipsAndBerths(dt, this.foreman, (e) => {
       if (e.type === 'truck_dispatched' || e.type === 'train_dispatched') {
         this.recordUnitDelivered(e.type === 'train_dispatched' ? 28 : (this.world.containerized ? 2 : 4));
       }
       this.emitEvent(e);
-    }, craneMult);
+    }, craneMult, charter);
     this.world.updateConveyor(dt, handleDeliveryEvent, craneMult, totalPayoutMult);
     const vipPenalty = this.world.updateVipTimers(dt, (e) => this.emitEvent(e));
+
+    // Active MV HAMBURG High Tide countdown & progressive demurrage (no sudden death!)
+    if (this.flagship.active && !this.flagship.completed) {
+      this.flagship.tideTimer = Math.max(0, this.flagship.tideTimer - dt);
+      if (this.flagship.tideTimer <= 0) {
+        this.flagship.inDemurrage = true;
+        this.flagship.demurrageSec = (this.flagship.demurrageSec || 0) + dt;
+        const esc = this.flagship.demurrageSec > 20 ? 2.0 : 1.0;
+        const fDrain = MOBILE_CONFIG.ENDGAME.FLAGSHIP_DEMURRAGE_PER_SEC * esc * dt;
+        demurrageDrain += fDrain;
+        this.world.stats.demurragePaid += fDrain;
+      }
+    }
 
     if (this.world.autoBankUnlocked) {
       this.world.autoBankTimer -= dt;
@@ -1154,6 +1269,7 @@ export class MobileSimulation {
     if (data.flagship) {
       const savedFlagName = data.flagship.name;
       const cleanFlagName = (savedFlagName && !/^SS\b/i.test(savedFlagName)) ? savedFlagName : charter.flagship;
+      const tideSec = MOBILE_CONFIG.ENDGAME.FLAGSHIP_TIDE_SEC;
       this.flagship = {
         active: Boolean(data.flagship.active),
         completed: Boolean(data.flagship.completed),
@@ -1170,11 +1286,19 @@ export class MobileSimulation {
         totalTarget: Number.isFinite(data.flagship.totalTarget) ? data.flagship.totalTarget : fTarget * 4,
         completedAtTime: data.flagship.completedAtTime || null,
         peakTeuPerMin: data.flagship.peakTeuPerMin || 0,
+        tideTimer: Number.isFinite(data.flagship.tideTimer) ? data.flagship.tideTimer : tideSec,
+        tideMaxTimer: Number.isFinite(data.flagship.tideMaxTimer) ? data.flagship.tideMaxTimer : tideSec,
+        inDemurrage: Boolean(data.flagship.inDemurrage),
+        demurrageSec: Number.isFinite(data.flagship.demurrageSec) ? data.flagship.demurrageSec : 0,
+        sRank: Boolean(data.flagship.sRank),
+        departing: Boolean(data.flagship.departing),
+        departTimer: Number.isFinite(data.flagship.departTimer) ? data.flagship.departTimer : 0,
       };
     }
     this.foreman = Foreman.fromJSON(data.foreman);
     this.roadNetwork.loadFromJSON(data.roadNetwork);
     this.world.loadFromJSON(data.world);
+    this.world.flagshipActive = Boolean(this.flagship.active);
     this.world.rng = this.rng;
     this.fleet.loadFromJSON(data.fleet);
     this.applyBlueprintBonuses();

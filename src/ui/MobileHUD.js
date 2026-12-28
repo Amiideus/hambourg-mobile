@@ -222,7 +222,10 @@ export class MobileHUD {
       } else if (e.type === 'streak_up' && (e.mult === 2.0 || e.mult === 3.0)) {
         this.showToast(`🔥 PORT STREAK ×${e.mult.toFixed(1)}!`, 'On-time departures multiply all cash!', 'teal', 3000);
       } else if (e.type === 'port_chartered') {
-        this.showToast(`⚓ PORT ${e.portIndex}: ${e.city.toUpperCase()}`, `${e.flagship} Charter · Blueprints active!`, 'gold', 3800);
+        const mod = this.sim.getPortCharter(e.portIndex).modLabel || '';
+        this.showToast(`⚓ PORT ${e.portIndex}: ${e.city.toUpperCase()}`, `${e.flagship} · ${mod}`, 'gold', 4000);
+      } else if (e.type === 'flagship_arrived') {
+        this.showToast(`⚓ ${e.name || 'MV HAMBURG'} DOCKED!`, '150s High Tide for ★ S-Rank · Drop TEUs NE for ×2!', 'gold', 4200);
       } else if (e.type === 'flagship_complete') {
         this.lastIsNewRecord = this.sim.devTainted ? false : this.recordFlagshipClear(this.sim);
         this.lastVictoryRendered = false;
@@ -577,7 +580,12 @@ export class MobileHUD {
     }
     if (showFlag) {
       this.elFlagTitle.textContent = `★ ${fs.name || charter.flagship}`;
-      this.elFlagTotal.textContent = `${fs.totalDelivered}/${fs.totalTarget} TEU`;
+      const tideTag = fs.completed
+        ? '✓ CLEARED'
+        : fs.inDemurrage
+          ? '⚠ TIDE OVER'
+          : `⏱ ${this.formatTime(fs.tideTimer)}`;
+      this.elFlagTotal.textContent = `${fs.totalDelivered}/${fs.totalTarget} TEU · ${tideTag}`;
       this.elFlagFill.style.width = `${Math.min(100, (fs.totalDelivered / fs.totalTarget) * 100)}%`;
       for (let i = 0; i < MOBILE_CONFIG.CARGO_KEYS.length; i += 1) {
         const L = MOBILE_CONFIG.CARGO_KEYS[i];
@@ -700,7 +708,9 @@ export class MobileHUD {
           this.elVictoryRecord.className = 'record-badge hidden';
         }
       }
-      this.elVictorySub.textContent = `${fs.totalTarget} TEU loaded across S/F/T/Z · +1 Foreman Blueprint earned!`;
+      const rankStr = fs.sRank ? '★ GOLD MANIFEST (S-RANK · +2 BP)' : '+1 Foreman Blueprint earned';
+      const nextMod = nextCharter.modLabel ? ` · Next: ${nextCharter.modLabel}` : '';
+      this.elVictorySub.textContent = `${fs.totalTarget} TEU loaded · ${rankStr}${nextMod}`;
       this.btnCharterNext.textContent = `Charter Port ${nextCharter.portIndex}: ${nextCharter.city} →`;
       const steps = MOBILE_CONFIG.ENDGAME.STREAK_STEPS;
       const peakMult = steps[Math.min(this.sim.peakStreak, steps.length - 1)];

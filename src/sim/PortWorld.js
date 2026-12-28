@@ -25,6 +25,7 @@ export class PortWorld {
     this.conveyorUnlocked = false;
     this.conveyorAccum = 0;
     this.towRigUnlocked = false;
+    this.flagshipActive = false;
     this.shipSpawnTimer = 1.0;
     this.leftoverPackTimer = 0;
 
@@ -73,6 +74,8 @@ export class PortWorld {
       shipsServed: 0,
       giantShipsServed: 0,
       trucksDispatched: 0,
+      trucksSpawned: 0,
+      rushCompleted: 0,
       trainsDispatched: 0,
       trainsSpawned: 0,
       expressTrainsCompleted: 0,
@@ -133,6 +136,9 @@ export class PortWorld {
     if (this.railUnlocked) {
       out.push(MOBILE_CONFIG.RAIL_TERMINAL.trackRect);
     }
+    if (this.flagshipActive) {
+      out.push(MOBILE_CONFIG.ENDGAME.FLAGSHIP_QUAY.hullRect);
+    }
     return out;
   }
 
@@ -181,16 +187,21 @@ export class PortWorld {
     return keys[Math.floor(this.rng() * keys.length)];
   }
 
-  createShip(type, forcedLetters = null, forcedSkewLetter = null) {
+  createShip(type, forcedLetters = null, forcedSkewLetter = null, charterMods = null) {
     const cfg = MOBILE_CONFIG.SHIPS[type] || MOBILE_CONFIG.SHIPS.CRATE_SHIP;
     const count = forcedLetters
       ? forcedLetters.length
       : cfg.minUnits + Math.floor(this.rng() * (cfg.maxUnits - cfg.minUnits + 1));
+    const skewChance = (charterMods && Number.isFinite(charterMods.skewChance))
+      ? charterMods.skewChance
+      : MOBILE_CONFIG.ENDGAME.SKEWED_SHIP_CHANCE;
     let skewLetter = forcedSkewLetter || null;
-    if (!skewLetter && !forcedLetters && type === 'GIANT_SHIP' && this.rng() < MOBILE_CONFIG.ENDGAME.SKEWED_SHIP_CHANCE) {
+    if (!skewLetter && !forcedLetters && type === 'GIANT_SHIP' && this.rng() < skewChance) {
       const keys = MOBILE_CONFIG.CARGO_KEYS;
       skewLetter = keys[Math.floor(this.rng() * keys.length)];
     }
+    const vipMult = (charterMods && Number.isFinite(charterMods.vipMult)) ? charterMods.vipMult : 1.0;
+    const vipChance = Math.min(0.45, cfg.vipChance * vipMult);
     const otherKeys = skewLetter ? MOBILE_CONFIG.CARGO_KEYS.filter((k) => k !== skewLetter) : null;
     const hold = [];
     for (let i = 0; i < count; i += 1) {
@@ -204,7 +215,7 @@ export class PortWorld {
       } else {
         letter = this.pickWeightedLetter(0.5);
       }
-      const vip = !forcedLetters && this.warehouseUnlocked && this.rng() < cfg.vipChance;
+      const vip = !forcedLetters && this.warehouseUnlocked && this.rng() < vipChance;
       hold.push(this.createCargo(letter, cfg.kind, vip));
     }
     const id = this.nextShipId++;
@@ -219,19 +230,32 @@ export class PortWorld {
       patience: cfg.patience,
       maxPatience: cfg.patience,
       demurragePerSec: cfg.demurragePerSec,
+      demurrageSec: 0,
       inDemurrage: false,
       unloadingStalled: false,
       skewLetter,
     };
   }
 
-  spawnTruckOrder(bay, forcedLetters = null) {
+  spawnTruckOrder(bay, forcedLetters = null, forceRush = false) {
     const isSemi = this.containerized;
     const pCfg = isSemi ? MOBILE_CONFIG.PAYOUTS.SEMI_TRUCK : MOBILE_CONFIG.PAYOUTS.PICKUP_TRUCK;
+    const eCfg = MOBILE_CONFIG.ENDGAME;
+    if (!forcedLetters) {
+      this.stats.trucksSpawned = (this.stats.trucksSpawned || 0) + 1;
+    }
+    const isRush = Boolean(forceRush) || (
+      !forcedLetters
+      && this.stats.trucksSpawned >= eCfg.RUSH_MIN_TRUCKS
+      && (this.stats.trucksSpawned % eCfg.RUSH_EVERY_TRUCKS === 0)
+    );
     const slotCount = forcedLetters ? forcedLetters.length : pCfg.slots;
+    const rushLetter = isRush ? MOBILE_CONFIG.CARGO_KEYS[Math.floor(this.rng() * 4)] : null;
     const slots = [];
     for (let i = 0; i < slotCount; i += 1) {
-      const letter = forcedLetters ? forcedLetters[i] : MOBILE_CONFIG.CARGO_KEYS[Math.floor(this.rng() * 4)];
+      const letter = forcedLetters
+        ? forcedLetters[i]
+        : (isRush ? rushLetter : MOBILE_CONFIG.CARGO_KEYS[Math.floor(this.rng() * 4)]);
       slots.push({ letter, filled: false });
     }
     bay.order = {
@@ -241,11 +265,15 @@ export class PortWorld {
       bonus: pCfg.bonus,
       slots,
       isSemi,
+      isRush,
+      rushTimer: isRush ? eCfg.RUSH_DURATION : 0,
+      rushMaxTimer: isRush ? eCfg.RUSH_DURATION : 0,
+      rushMultiplier: isRush ? eCfg.RUSH_PAYOUT_MULT : 1.0,
     };
     bay.respawnTimer = 0;
   }
 
-  spawnRailTrain(forcedSlotCount = null, forceGolden = false, emitEvent = null) {
+  spawnRailTrain(forcedSlotCount = null, forceGolden = false, emitEvent = null, charterMods = null) {
     const pCfg = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN;
     const eCfg = MOBILE_CONFIG.ENDGAME;
     const count = forcedSlotCount
@@ -255,7 +283,9 @@ export class PortWorld {
       slots.push({ letter: MOBILE_CONFIG.CARGO_KEYS[Math.floor(this.rng() * 4)], filled: false });
     }
     this.stats.trainsSpawned = (this.stats.trainsSpawned || 0) + 1;
-    const isGolden = forceGolden || (this.stats.trainsSpawned % eCfg.GOLDEN_EXPRESS_EVERY === 0);
+    const isGolden = Boolean(forceGolden)
+      || Boolean(charterMods && charterMods.allTrainsGolden)
+      || (this.stats.trainsSpawned % eCfg.GOLDEN_EXPRESS_EVERY === 0);
     this.railTrain = {
       id: this.nextCargoId++,
       kind: 'TEU',
@@ -317,7 +347,7 @@ export class PortWorld {
     return { filled, total, earlyBonus, fullBonus: scaledFull };
   }
 
-  deliverToTruckBay(bay, item, emitEvent, payoutMult = 1) {
+  deliverToTruckBay(bay, item, emitEvent, payoutMult = 1, byForeman = false) {
     const order = bay.order;
     if (!order || !this.canOrderAccept(order, item)) return 0;
     if (order.kind === 'TEU' && item.kind !== 'TEU') return 0;
@@ -357,28 +387,31 @@ export class PortWorld {
       this.stats.vipDelivered += 1;
       const padCfg = MOBILE_CONFIG.TRUCK_BAYS[bay.id].cashPad;
       const c = rectCenter(padCfg);
-      const vipAmt = Math.round(MOBILE_CONFIG.PAYOUTS.VIP_BONUS * payoutMult);
+      const vipAmt = Math.round(MOBILE_CONFIG.PAYOUTS.VIP_BONUS * (byForeman ? 2 : 1) * payoutMult);
       this.spawnCash(c.x, c.y, vipAmt, `bay_${bay.id}`);
-      emitEvent({ type: 'vip_delivered', bonus: vipAmt });
+      emitEvent({ type: 'vip_delivered', bonus: vipAmt, byForeman: Boolean(byForeman) });
     }
 
     const done = order.slots.every((s) => s.filled);
     if (done) {
-      const bonus = Math.round(order.bonus * payoutMult);
+      const rushMult = order.isRush ? (order.rushMultiplier || 1) : 1;
+      const bonus = Math.round(order.bonus * rushMult * payoutMult);
       const padCfg = MOBILE_CONFIG.TRUCK_BAYS[bay.id].cashPad;
       const c = rectCenter(padCfg);
       this.spawnCash(c.x, c.y, bonus, `bay_${bay.id}`);
       this.stats.trucksDispatched += 1;
+      if (order.isRush) this.stats.rushCompleted = (this.stats.rushCompleted || 0) + 1;
+      const wasRush = Boolean(order.isRush);
       bay.order = null;
       bay.respawnTimer = order.isSemi
         ? MOBILE_CONFIG.PAYOUTS.SEMI_TRUCK.respawnSec
         : MOBILE_CONFIG.PAYOUTS.PICKUP_TRUCK.respawnSec;
-      emitEvent({ type: 'truck_dispatched', bayId: bay.id, amount: bonus, early: false });
+      emitEvent({ type: 'truck_dispatched', bayId: bay.id, amount: bonus, early: false, rush: wasRush });
     }
     return instantReward;
   }
 
-  deliverToRail(item, emitEvent, payoutMult = 1) {
+  deliverToRail(item, emitEvent, payoutMult = 1, byForeman = false) {
     const train = this.railTrain;
     if (!train || !this.canOrderAccept(train, item)) return 0;
     if (item.kind !== 'TEU') return 0;
@@ -408,9 +441,9 @@ export class PortWorld {
     if (item.vip) {
       this.stats.vipDelivered += 1;
       const c = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.cashPad);
-      const vipAmt = Math.round(MOBILE_CONFIG.PAYOUTS.VIP_BONUS * payoutMult);
+      const vipAmt = Math.round(MOBILE_CONFIG.PAYOUTS.VIP_BONUS * (byForeman ? 2 : 1) * payoutMult);
       this.spawnCash(c.x, c.y, vipAmt, 'rail');
-      emitEvent({ type: 'vip_delivered', bonus: vipAmt });
+      emitEvent({ type: 'vip_delivered', bonus: vipAmt, byForeman: Boolean(byForeman) });
     }
 
     if (train.slots.every((s) => s.filled)) {
@@ -607,7 +640,7 @@ export class PortWorld {
     return total;
   }
 
-  updateShipsAndBerths(dt, foreman, emitEvent, craneSpeedMult = 1) {
+  updateShipsAndBerths(dt, foreman, emitEvent, craneSpeedMult = 1, charterMods = null) {
     const sCfg = MOBILE_CONFIG.SHIPS;
     const giantUnlocked = this.berths[2].unlocked && this.containerized;
     const isAct2 = !this.containerized && (this.berths[1].unlocked || this.warehouseUnlocked);
@@ -628,6 +661,9 @@ export class PortWorld {
     const dockRespawnDelay = giantUnlocked
       ? sCfg.DOCK_RESPAWN_ACT4
       : sCfg.DOCK_RESPAWN_SEC;
+    const trainRespawnSec = (charterMods && Number.isFinite(charterMods.trainRespawnSec))
+      ? charterMods.trainRespawnSec
+      : MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN.respawnSec;
 
     let unlockedBerths = 0;
     let anyEmptyBerth = false;
@@ -649,7 +685,7 @@ export class PortWorld {
       } else if (this.containerized) {
         shipType = 'FEEDER_SHIP';
       }
-      this.shipQueue.push(this.createShip(shipType));
+      this.shipQueue.push(this.createShip(shipType, null, null, charterMods));
       this.shipSpawnTimer = spawnInterval;
     }
 
@@ -695,12 +731,14 @@ export class PortWorld {
       const stalled = berth.staging.length >= cap;
       ship.unloadingStalled = stalled;
 
-      // Patience drains 1.5x faster if staging pad is full
+      // Patience drains 1.5x faster if staging pad is full; demurrage doubles after 20s overdue
       ship.patience -= dt * (stalled ? 1.5 : 1.0);
       if (ship.patience <= 0) {
         ship.patience = 0;
         ship.inDemurrage = true;
-        const drain = ship.demurragePerSec * dt;
+        ship.demurrageSec = (ship.demurrageSec || 0) + dt;
+        const escMult = ship.demurrageSec >= sCfg.DEMURRAGE_ESCALATE_SEC ? 2.0 : 1.0;
+        const drain = ship.demurragePerSec * escMult * dt;
         demurrageDrain += drain;
         this.stats.demurragePaid += drain;
       }
@@ -731,16 +769,28 @@ export class PortWorld {
       if (s.patience <= 0) {
         s.patience = 0;
         s.inDemurrage = true;
+        s.demurrageSec = (s.demurrageSec || 0) + dt;
         const drain = s.demurragePerSec * 0.5 * dt;
         demurrageDrain += drain;
         this.stats.demurragePaid += drain;
       }
     }
 
-    // Truck bay respawns
+    // Truck bay Rush timers & respawns
     for (let i = 0; i < this.truckBays.length; i += 1) {
       const bay = this.truckBays[i];
-      if (!bay.unlocked || bay.order) continue;
+      if (!bay.unlocked) continue;
+      if (bay.order) {
+        if (bay.order.isRush) {
+          bay.order.rushTimer -= dt;
+          if (bay.order.rushTimer <= 0) {
+            bay.order.isRush = false;
+            bay.order.rushTimer = 0;
+            bay.order.rushMultiplier = 1.0;
+          }
+        }
+        continue;
+      }
       bay.respawnTimer -= dt;
       if (bay.respawnTimer <= 0) this.spawnTruckOrder(bay);
     }
@@ -750,12 +800,12 @@ export class PortWorld {
       this.railTrain.expressTimer -= dt;
       if (this.railTrain.expressTimer <= 0) {
         this.railTrain = null;
-        this.railRespawnTimer = MOBILE_CONFIG.PAYOUTS.FREIGHT_TRAIN.respawnSec;
+        this.railRespawnTimer = trainRespawnSec;
         emitEvent({ type: 'express_missed' });
       }
     } else if (this.railUnlocked && !this.railTrain) {
       this.railRespawnTimer -= dt;
-      if (this.railRespawnTimer <= 0) this.spawnRailTrain(null, false, emitEvent);
+      if (this.railRespawnTimer <= 0) this.spawnRailTrain(null, false, emitEvent, charterMods);
     }
 
     // Warehouse container packing & leftover crate conversion
@@ -956,7 +1006,24 @@ export class PortWorld {
       truckBays: this.truckBays.map((b) => ({
         id: b.id,
         unlocked: b.unlocked,
-        order: b.order ? { ...b.order, slots: b.order.slots.map((s) => ({ ...s })) } : null,
+        order: b.order
+          ? {
+            id: b.order.id,
+            kind: b.order.kind,
+            perUnit: b.order.perUnit,
+            bonus: b.order.bonus,
+            isSemi: Boolean(b.order.isSemi),
+            slotsPacked: b.order.slots.map((s) => (s.filled ? s.letter.toLowerCase() : s.letter)).join(''),
+            ...(b.order.isRush
+              ? {
+                isRush: true,
+                rushTimer: b.order.rushTimer,
+                rushMaxTimer: b.order.rushMaxTimer,
+                rushMultiplier: b.order.rushMultiplier,
+              }
+              : {}),
+          }
+          : null,
         respawnTimer: b.respawnTimer,
       })),
       railTrain: this.railTrain
@@ -1022,10 +1089,34 @@ export class PortWorld {
     const savedBays = new Map((data.truckBays || []).map((b) => [b.id, b]));
     this.truckBays = MOBILE_CONFIG.TRUCK_BAYS.map((cfg) => {
       const sb = savedBays.get(cfg.id);
+      let order = null;
+      if (sb && sb.order) {
+        let slots = [];
+        if (typeof sb.order.slotsPacked === 'string') {
+          slots = sb.order.slotsPacked.split('').map((ch) => {
+            const upper = ch.toUpperCase();
+            return {
+              letter: MOBILE_CONFIG.CARGO_KEYS.includes(upper) ? upper : 'S',
+              filled: ch !== upper,
+            };
+          });
+        } else if (Array.isArray(sb.order.slots)) {
+          slots = sb.order.slots.map((s) => ({ ...s }));
+        }
+        const { slotsPacked: _ignored, ...rest } = sb.order;
+        order = {
+          ...rest,
+          isRush: Boolean(rest.isRush),
+          rushTimer: Number.isFinite(rest.rushTimer) ? rest.rushTimer : 0,
+          rushMaxTimer: Number.isFinite(rest.rushMaxTimer) ? rest.rushMaxTimer : 0,
+          rushMultiplier: Number.isFinite(rest.rushMultiplier) ? rest.rushMultiplier : 1,
+          slots,
+        };
+      }
       return {
         id: cfg.id,
         unlocked: sb ? Boolean(sb.unlocked) : cfg.unlockedByDefault,
-        order: sb && sb.order ? { ...sb.order, slots: (sb.order.slots || []).map((s) => ({ ...s })) } : null,
+        order,
         respawnTimer: sb && Number.isFinite(sb.respawnTimer) ? sb.respawnTimer : 0,
       };
     });
