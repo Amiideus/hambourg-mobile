@@ -4483,17 +4483,26 @@ class MobileRenderer {
 
   drawRoads(ctx, sim) {
     const segs = sim.roadNetwork.segments;
+    // Pass 1: outer curb rects for all paved segments
+    ctx.fillStyle = '#94A3B8';
     for (let i = 0; i < segs.length; i += 1) {
       const s = segs[i];
       if (!s.paved) continue;
-      // Asphalt deck
-      ctx.fillStyle = '#2B3644';
       ctx.fillRect(s.x, s.y, s.w, s.h);
-      // Curbs
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(s.x + 1.5, s.y + 1.5, s.w - 3, s.h - 3);
-      // Dashed centerline
+    }
+
+    // Pass 2: inset inner asphalt deck (fuses overlapping intersections cleanly)
+    ctx.fillStyle = '#2B3644';
+    for (let i = 0; i < segs.length; i += 1) {
+      const s = segs[i];
+      if (!s.paved) continue;
+      ctx.fillRect(s.x + 3, s.y + 3, s.w - 6, s.h - 6);
+    }
+
+    // Pass 3: dashed centerlines + congestion amber/red overlays
+    for (let i = 0; i < segs.length; i += 1) {
+      const s = segs[i];
+      if (!s.paved) continue;
       ctx.save();
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
       ctx.lineWidth = 2.5;
@@ -4509,15 +4518,14 @@ class MobileRenderer {
       ctx.stroke();
       ctx.restore();
 
-      // Congestion amber/red overlay
       if (s.congestionRatio >= MOBILE_CONFIG.CONGESTION.amberRatio) {
         const isRed = s.congestionRatio >= MOBILE_CONFIG.CONGESTION.redRatio;
         const pulse = isRed ? (0.28 + Math.sin(this.time * 8) * 0.12) : 0.22;
         ctx.fillStyle = isRed ? `rgba(232, 72, 85, ${pulse})` : `rgba(255, 159, 28, ${pulse})`;
-        ctx.fillRect(s.x, s.y, s.w, s.h);
+        ctx.fillRect(s.x + 3, s.y + 3, s.w - 6, s.h - 6);
         ctx.strokeStyle = isRed ? '#E84855' : '#FF9F1C';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
+        ctx.lineWidth = 3;
+        ctx.strokeRect(s.x + 1.5, s.y + 1.5, s.w - 3, s.h - 3);
       }
     }
   }
@@ -5899,26 +5907,12 @@ class MobileRenderer {
       const rp = rectCenter(MOBILE_CONFIG.RAIL_TERMINAL.loadingPad);
       targets.push({ x: rp.x, y: rp.y, label: '⚡ EXPRESS', bg: '#D97706', fg: '#14213D', border: '#F4D35E' });
     }
-    if (targets.length < 2 && sim.getRecommendedAffordablePad) {
-      const recPad = sim.getRecommendedAffordablePad();
-      if (recPad) {
-        const rem = Math.max(0, Math.ceil(sim.world.getCurrentPadCost(recPad) - recPad.paid));
-        targets.push({
-          x: recPad.x + recPad.w * 0.5,
-          y: recPad.y + recPad.h * 0.5,
-          label: `⬆ $${rem}`,
-          bg: '#0F766E',
-          fg: '#F4F1DE',
-          border: '#6EE7B7',
-        });
-      }
-    }
     if (targets.length === 0) return;
 
     const minX = 52;
-    const maxX = camera.viewW - 52;
-    const minY = 136;
-    const maxY = camera.viewH - 104;
+    const maxX = Math.max(minX, camera.viewW - 52);
+    const minY = Math.min(136, camera.viewH * 0.35);
+    const maxY = Math.max(minY, camera.viewH - 104);
 
     for (let i = 0; i < targets.length; i += 1) {
       const t = targets[i];
@@ -7251,11 +7245,15 @@ let controls = null;
 
 function resizeCanvas() {
   const r = canvas.getBoundingClientRect();
-  const cssW = Math.max(1, r.width);
-  const cssH = Math.max(1, r.height);
+  const cssW = r.width >= 10 ? r.width : Math.max(1, window.innerWidth || 390);
+  const cssH = r.height >= 10 ? r.height : Math.max(1, window.innerHeight || 844);
   const dpr = Math.min(Math.max(1, window.devicePixelRatio || 1), 2);
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
+  const targetW = Math.round(cssW * dpr);
+  const targetH = Math.round(cssH * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
   camera.resize(cssW, cssH, dpr);
   if (controls) controls.refreshRect();
 }
@@ -7353,8 +7351,18 @@ controls = new TouchControls(canvas, camera, {
 
 resizeCanvas();
 camera.snapTo(sim.foreman.x, sim.foreman.y);
+window.addEventListener('load', resizeCanvas);
 window.addEventListener('resize', resizeCanvas);
-window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
+window.addEventListener('orientationchange', () => {
+  resizeCanvas();
+  setTimeout(resizeCanvas, 150);
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', resizeCanvas);
+}
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(resizeCanvas).observe(canvas);
+}
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveGame();
 });
@@ -7365,6 +7373,7 @@ window.__HAMBOURG_MOBILE__ = {
   sim,
   camera,
   hud,
+  controls,
   save: saveGame,
   reset: () => {
     sim.reset(1337);
@@ -7423,6 +7432,12 @@ function frame(nowMs) {
   }
 
   try {
+    const cw = canvas.clientWidth;
+    const ch = canvas.clientHeight;
+    const curDpr = Math.min(Math.max(1, window.devicePixelRatio || 1), 2);
+    if (cw > 0 && ch > 0 && (Math.abs(cw - camera.viewW) > 0.5 || Math.abs(ch - camera.viewH) > 0.5 || curDpr !== camera.dpr)) {
+      resizeCanvas();
+    }
     const fxDt = paused ? 0 : rawDt * speedMultiplier;
     camera.update(rawDt, sim, !paused && input.active);
     renderer.render(ctx, sim, camera, paused ? null : controls.joystick, fxDt);
