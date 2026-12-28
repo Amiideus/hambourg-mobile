@@ -128,7 +128,7 @@ export class MobileRenderer {
         this.shockwaves.push({ x: sim.foreman.x, y: sim.foreman.y, r: 5, maxR: 190, alpha: 1 });
         this.spawnSparks(sim.foreman.x, sim.foreman.y, '#F4D35E', 18);
         if (camera && camera.shake) camera.shake(8, 0.34);
-        this.spawnPopup(sim.foreman.x, sim.foreman.y - 60, `★ ${e.flagshipName || 'SS HAMBURG'}! ★`, '#F4D35E', 1.4);
+        this.spawnPopup(sim.foreman.x, sim.foreman.y - 60, `★ ${e.flagshipName || 'MV HAMBURG'}! ★`, '#F4D35E', 1.4);
       } else if (e.type === 'bailout') {
         this.spawnPopup(sim.foreman.x, sim.foreman.y - 44, `LOAN +$${e.amount}`, '#6EE7B7', 1.2);
       }

@@ -1134,11 +1134,13 @@ export class MobileSimulation {
       ? data.flagship.targetPerLetter
       : charter.perLetter;
     if (data.flagship) {
+      const savedFlagName = data.flagship.name;
+      const cleanFlagName = (savedFlagName && !/^SS\b/i.test(savedFlagName)) ? savedFlagName : charter.flagship;
       this.flagship = {
         active: Boolean(data.flagship.active),
         completed: Boolean(data.flagship.completed),
         dismissed: Boolean(data.flagship.dismissed),
-        name: data.flagship.name || charter.flagship,
+        name: cleanFlagName,
         targetPerLetter: fTarget,
         delivered: {
           S: (data.flagship.delivered && data.flagship.delivered.S) || 0,

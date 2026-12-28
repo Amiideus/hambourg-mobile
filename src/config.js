@@ -355,9 +355,9 @@ export const MOBILE_CONFIG = {
     BLUEPRINT_PAYOUT_STEP: 0.20,
     BLUEPRINT_START_CASH_STEP: 120,
     PORT_CHARTERS: [
-      { portIndex: 1, city: 'Hamburg', flagship: 'SS HAMBURG', perLetter: 25, payoutMult: 1.0, waterTop: '#123146', waterMid: '#1B4965', waterLow: '#26617E' },
-      { portIndex: 2, city: 'Rotterdam', flagship: 'MS ROTTERDAM', perLetter: 35, payoutMult: 1.35, waterTop: '#0F363B', waterMid: '#15545A', waterLow: '#1E7378' },
-      { portIndex: 3, city: 'Antwerp', flagship: 'SS ANTWERP', perLetter: 45, payoutMult: 1.75, waterTop: '#16284F', waterMid: '#1E3A6E', waterLow: '#2A5092' },
+      { portIndex: 1, city: 'Hamburg', flagship: 'MV HAMBURG', perLetter: 25, payoutMult: 1.0, waterTop: '#123146', waterMid: '#1B4965', waterLow: '#26617E' },
+      { portIndex: 2, city: 'Rotterdam', flagship: 'MV ROTTERDAM', perLetter: 35, payoutMult: 1.35, waterTop: '#0F363B', waterMid: '#15545A', waterLow: '#1E7378' },
+      { portIndex: 3, city: 'Antwerp', flagship: 'MV ANTWERP', perLetter: 45, payoutMult: 1.75, waterTop: '#16284F', waterMid: '#1E3A6E', waterLow: '#2A5092' },
       { portIndex: 4, city: 'Singapore', flagship: 'MV SINGAPORE', perLetter: 55, payoutMult: 2.2, waterTop: '#0F2E44', waterMid: '#164B6E', waterLow: '#1E6B94' },
     ],
     UPGRADE_WAYFIND_ORDER: [
