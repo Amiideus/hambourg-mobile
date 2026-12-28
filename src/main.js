@@ -23,13 +23,13 @@ let autosaveTimer = 0;
 let fpsSmoothed = 60;
 let tickMsSmoothed = 0;
 
-// Restore saved port if present (v2 compact world)
+// Restore saved port if present (v2/v3 compact world with automatic migration)
 let restoredSave = false;
 try {
   const raw = window.localStorage.getItem(SAVE_KEY);
   if (raw) {
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.version === 2) {
+    if (parsed && (parsed.version === 2 || parsed.version === 3)) {
       sim.loadFromJSON(parsed);
       restoredSave = true;
     }
@@ -62,6 +62,7 @@ function clearRendererFX() {
   renderer.shockwaves.length = 0;
   renderer.beltParcels.length = 0;
   renderer.sparks.length = 0;
+  renderer.dust.length = 0;
   renderer.baySlideY = [0, 0, 0, 0];
   renderer.berthShipId = [null, null, null];
   renderer.berthShipOffsetX = [0, 0, 0];
@@ -78,6 +79,7 @@ const hud = new MobileHUD(sim, camera, sfx, {
   },
   onSetSpeed: (s) => {
     speedMultiplier = Math.max(1, Math.min(5, s));
+    if (speedMultiplier > 1) sim.markDevTainted();
   },
   onSave: () => saveGame(),
   onCharterNext: () => {
@@ -129,10 +131,12 @@ if (restoredSave && sim.time > 5) {
 const controls = new TouchControls(canvas, camera, {
   onInteract: () => sfx.unlock(),
   onLaunchTruck: () => {
+    if (hud.isSimulationPaused()) return;
     sim.launchNearestBayEarly();
     hud.forceRefresh();
   },
   onDropStack: () => {
+    if (hud.isSimulationPaused()) return;
     sim.dropForemanStack();
     hud.forceRefresh();
   },
@@ -170,44 +174,49 @@ function frame(nowMs) {
   const instFps = 1 / rawDt;
   fpsSmoothed += (instFps - fpsSmoothed) * 0.08;
 
+  const paused = hud.isSimulationPaused();
   const input = controls.getInputVector();
-  sim.foreman.setInput(input.x, input.y);
+  sim.foreman.setInput(paused ? 0 : input.x, paused ? 0 : input.y);
 
   const fixedDt = MOBILE_CONFIG.FIXED_DT;
-  accum = Math.min(accum + rawDt * speedMultiplier, fixedDt * 8);
+  if (paused) {
+    accum = 0;
+  } else {
+    accum = Math.min(accum + rawDt * speedMultiplier, fixedDt * 8);
 
-  const t0 = performance.now();
-  let steps = 0;
-  try {
-    while (accum >= fixedDt && steps < 8) {
-      sim.step(fixedDt);
-      accum -= fixedDt;
-      steps += 1;
+    const t0 = performance.now();
+    let steps = 0;
+    try {
+      while (accum >= fixedDt && steps < 8) {
+        sim.step(fixedDt);
+        accum -= fixedDt;
+        steps += 1;
+      }
+    } catch (err) {
+      console.error('[Hambourg Mobile] sim step error:', err);
     }
-  } catch (err) {
-    console.error('[Hambourg Mobile] sim step error:', err);
-  }
-  if (steps > 0) {
-    const stepMs = (performance.now() - t0) / steps;
-    tickMsSmoothed += (stepMs - tickMsSmoothed) * 0.15;
-  }
+    if (steps > 0) {
+      const stepMs = (performance.now() - t0) / steps;
+      tickMsSmoothed += (stepMs - tickMsSmoothed) * 0.15;
+    }
 
-  const events = sim.drainEvents();
-  if (events.length > 0) {
-    renderer.ingestEvents(events, sim, camera);
-    hud.ingestEvents(events);
-    sfx.playEvents(events);
-  }
+    const events = sim.drainEvents();
+    if (events.length > 0) {
+      renderer.ingestEvents(events, sim, camera);
+      hud.ingestEvents(events);
+      sfx.playEvents(events);
+    }
 
-  autosaveTimer += rawDt;
-  if (autosaveTimer >= 4.0) {
-    autosaveTimer = 0;
-    saveGame();
+    autosaveTimer += rawDt;
+    if (autosaveTimer >= 12.0) {
+      autosaveTimer = 0;
+      saveGame();
+    }
   }
 
   try {
-    camera.update(rawDt, sim, input.active);
-    renderer.render(ctx, sim, camera, controls.joystick, rawDt);
+    camera.update(rawDt, sim, !paused && input.active);
+    renderer.render(ctx, sim, camera, paused ? null : controls.joystick, rawDt);
     hud.update(nowMs, fpsSmoothed, tickMsSmoothed);
   } catch (err) {
     console.error('[Hambourg Mobile] render error:', err);

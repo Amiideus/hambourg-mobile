@@ -1,6 +1,7 @@
 import { MOBILE_CONFIG, rectCenter } from '../config.js';
 
 const RECORDS_KEY = 'hambourg_mobile_records_v1';
+const DEV_SESSION_KEY = 'hambourg_mobile_dev';
 
 const ACT_LABELS = {
   1: 'ACT I · DOCKWORKER',
@@ -25,12 +26,18 @@ export class MobileHUD {
     this.sfx = sfx;
     this.cb = callbacks;
     this.lastUpdate = 0;
-    this.lastAlertSig = '';
+    this.lastAlertIdsSig = '';
+    this.alertButtons = new Map();
     this.lastStackSig = '';
+    this.lastMenuStatsSig = '';
     this.toastTimer = null;
     this.lastIsNewRecord = false;
     this.displayedCash = sim.cash;
     this.records = this.loadRecords();
+    this.manualPaused = false;
+    this.versionTapCount = 0;
+    this.versionTapTimer = null;
+    this.devUnlocked = this.detectInitialDevMode();
 
     this.elCash = document.getElementById('hud-cash-value');
     this.elStreak = document.getElementById('hud-streak-badge');
@@ -67,6 +74,9 @@ export class MobileHUD {
     this.sheetMenu = document.getElementById('sheet-menu');
     this.sheetBackdrop = document.getElementById('sheet-backdrop');
     this.btnCloseMenu = document.getElementById('btn-close-menu');
+    this.elVersionTag = document.getElementById('menu-version-tag');
+    this.btnPauseToggle = document.getElementById('btn-pause-toggle');
+    this.elDevPanel = document.getElementById('dev-panel-wrap');
     this.modalBankrupt = document.getElementById('modal-bankrupt');
     this.btnBailout = document.getElementById('btn-bailout');
     this.btnRestartBankrupt = document.getElementById('btn-restart-bankrupt');
@@ -89,8 +99,43 @@ export class MobileHUD {
     this.lastVictoryRendered = false;
     this.lastBpSig = '';
 
+    this.syncDevPanel();
+    this.syncPauseButton();
     this.bind();
     this.syncSoundIcon();
+  }
+
+  detectInitialDevMode() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('dev') === '1') {
+        window.sessionStorage.setItem(DEV_SESSION_KEY, '1');
+        return true;
+      }
+      return window.sessionStorage.getItem(DEV_SESSION_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  syncDevPanel() {
+    if (this.elDevPanel) {
+      this.elDevPanel.classList.toggle('hidden', !this.devUnlocked);
+    }
+  }
+
+  syncPauseButton() {
+    if (this.btnPauseToggle) {
+      this.btnPauseToggle.textContent = this.manualPaused ? '▶ Resume Simulation' : '⏸ Pause Simulation';
+      this.btnPauseToggle.classList.toggle('active', this.manualPaused);
+    }
+  }
+
+  isSimulationPaused() {
+    return this.manualPaused
+      || (this.sheetMenu && !this.sheetMenu.classList.contains('hidden'))
+      || (this.modalVictory && !this.modalVictory.classList.contains('hidden'))
+      || (this.modalBankrupt && !this.modalBankrupt.classList.contains('hidden'));
   }
 
   snapCash() {
@@ -179,7 +224,7 @@ export class MobileHUD {
       } else if (e.type === 'port_chartered') {
         this.showToast(`⚓ PORT ${e.portIndex}: ${e.city.toUpperCase()}`, `${e.flagship} Charter · Blueprints active!`, 'gold', 3800);
       } else if (e.type === 'flagship_complete') {
-        this.lastIsNewRecord = this.recordFlagshipClear(this.sim);
+        this.lastIsNewRecord = this.sim.devTainted ? false : this.recordFlagshipClear(this.sim);
         this.lastVictoryRendered = false;
       }
     }
@@ -192,6 +237,43 @@ export class MobileHUD {
   }
 
   bind() {
+    if (this.elVersionTag) {
+      this.elVersionTag.addEventListener('click', () => {
+        this.sfx.unlock();
+        if (this.versionTapTimer) clearTimeout(this.versionTapTimer);
+        this.versionTapCount += 1;
+        if (this.versionTapCount >= 5) {
+          this.versionTapCount = 0;
+          this.devUnlocked = !this.devUnlocked;
+          try {
+            window.sessionStorage.setItem(DEV_SESSION_KEY, this.devUnlocked ? '1' : '0');
+          } catch {
+            // Ignore storage errors
+          }
+          this.syncDevPanel();
+          this.showToast(
+            this.devUnlocked ? '🛠 DEV MODE UNLOCKED' : 'DEV MODE HIDDEN',
+            this.devUnlocked ? 'Playtest actions visible in menu' : 'Standard player menu restored',
+            this.devUnlocked ? 'gold' : 'teal',
+            2600
+          );
+          return;
+        }
+        this.versionTapTimer = setTimeout(() => {
+          this.versionTapCount = 0;
+          this.versionTapTimer = null;
+        }, 2500);
+      });
+    }
+
+    if (this.btnPauseToggle) {
+      this.btnPauseToggle.addEventListener('click', () => {
+        this.sfx.unlock();
+        this.manualPaused = !this.manualPaused;
+        this.syncPauseButton();
+      });
+    }
+
     this.btnOverview.addEventListener('click', () => {
       this.sfx.unlock();
       const on = this.camera.toggleOverview();
@@ -289,20 +371,24 @@ export class MobileHUD {
       this.toggleMenu(false);
     });
     document.getElementById('btn-dev-cash1k').addEventListener('click', () => {
+      this.sim.markDevTainted();
       this.sim.recordCashGain(1000);
       this.forceRefresh();
     });
     document.getElementById('btn-dev-cash10k').addEventListener('click', () => {
+      this.sim.markDevTainted();
       this.sim.recordCashGain(10000);
       this.forceRefresh();
     });
     document.getElementById('btn-dev-giant').addEventListener('click', () => {
+      this.sim.markDevTainted();
       this.sim.spawnGiantShipNow();
       this.camera.focusOn(386, 170, 2.2);
       this.toggleMenu(false);
     });
     document.getElementById('btn-dev-flagship').addEventListener('click', () => {
       this.sfx.unlock();
+      this.sim.markDevTainted();
       this.sim.completeFlagshipNow();
       this.lastVictoryRendered = false;
       this.lastBpSig = '';
@@ -402,7 +488,7 @@ export class MobileHUD {
         y: recPad.y + recPad.h * 0.5,
       });
     }
-    return alerts.slice(0, 3);
+    return alerts.slice(0, 2);
   }
 
   renderBlueprintPanel(container) {
@@ -486,6 +572,9 @@ export class MobileHUD {
     const showFlag = fs.active && !fs.dismissed;
     this.elFlagship.classList.toggle('hidden', !showFlag);
     this.elAlerts.classList.toggle('with-flagship', showFlag);
+    if (this.elContract) {
+      this.elContract.classList.toggle('with-flagship', showFlag);
+    }
     if (showFlag) {
       this.elFlagTitle.textContent = `★ ${fs.name || charter.flagship}`;
       this.elFlagTotal.textContent = `${fs.totalDelivered}/${fs.totalTarget} TEU`;
@@ -539,11 +628,12 @@ export class MobileHUD {
       this.lastStackSig = '';
     }
 
-    // Dynamic clickable alert chips
+    // Dynamic clickable alert chips (diff by id, mutate text/target in-place so taps never get swallowed)
     const alerts = this.collectAlerts();
-    const alertSig = alerts.map((a) => `${a.id}:${a.text}`).join('|');
-    if (alertSig !== this.lastAlertSig) {
-      this.lastAlertSig = alertSig;
+    const alertIdsSig = alerts.map((a) => a.id).join('|');
+    if (alertIdsSig !== this.lastAlertIdsSig) {
+      this.lastAlertIdsSig = alertIdsSig;
+      this.alertButtons.clear();
       this.elAlerts.innerHTML = '';
       for (let i = 0; i < alerts.length; i += 1) {
         const a = alerts[i];
@@ -551,11 +641,27 @@ export class MobileHUD {
         btn.type = 'button';
         btn.className = `alert-chip ${a.cls}`;
         btn.textContent = a.text;
+        btn.dataset.fx = String(a.x);
+        btn.dataset.fy = String(a.y);
         btn.addEventListener('click', () => {
           this.sfx.unlock();
-          this.camera.focusOn(a.x, a.y, 2.5);
+          const fx = Number(btn.dataset.fx) || 0;
+          const fy = Number(btn.dataset.fy) || 0;
+          this.camera.focusOn(fx, fy, 2.5);
         });
+        this.alertButtons.set(a.id, btn);
         this.elAlerts.appendChild(btn);
+      }
+    } else {
+      for (let i = 0; i < alerts.length; i += 1) {
+        const a = alerts[i];
+        const btn = this.alertButtons.get(a.id);
+        if (!btn) continue;
+        if (btn.textContent !== a.text) btn.textContent = a.text;
+        const nextCls = `alert-chip ${a.cls}`;
+        if (btn.className !== nextCls) btn.className = nextCls;
+        btn.dataset.fx = String(a.x);
+        btn.dataset.fy = String(a.y);
       }
     }
 
@@ -584,7 +690,15 @@ export class MobileHUD {
       const nextCharter = this.sim.getPortCharter(this.sim.portIndex + 1);
       this.elVictoryTitle.textContent = `${fs.name || charter.flagship} Dispatched!`;
       if (this.elVictoryRecord) {
-        this.elVictoryRecord.classList.toggle('hidden', !this.lastIsNewRecord);
+        if (this.sim.devTainted) {
+          this.elVictoryRecord.textContent = '🛠 PLAYTEST RUN';
+          this.elVictoryRecord.className = 'record-badge record-playtest';
+        } else if (this.lastIsNewRecord) {
+          this.elVictoryRecord.textContent = '🏆 NEW PERSONAL BEST!';
+          this.elVictoryRecord.className = 'record-badge';
+        } else {
+          this.elVictoryRecord.className = 'record-badge hidden';
+        }
       }
       this.elVictorySub.textContent = `${fs.totalTarget} TEU loaded across S/F/T/Z · +1 Foreman Blueprint earned!`;
       this.btnCharterNext.textContent = `Charter Port ${nextCharter.portIndex}: ${nextCharter.city} →`;
@@ -598,25 +712,30 @@ export class MobileHUD {
       ].map(([label, val]) => `<div class="v-stat"><div class="v-stat-label">${label}</div><div class="v-stat-val">${val}</div></div>`).join('');
     }
 
-    // Telemetry & live run stats inside menu
-    if (this.elRunStats) {
-      this.elRunStats.innerHTML = [
-        ['Port', `P${this.sim.portIndex} ${charter.city}`],
-        ['Ships', `${this.sim.world.stats.shipsServed}`],
-        ['Trains', `${this.sim.world.stats.trainsDispatched}`],
-        ['Rescues', `${this.sim.world.stats.stallsRescued || 0}`],
-      ].map(([k, v]) => `<div class="m-stat"><div class="m-stat-k">${k}</div><div class="m-stat-v">${v}</div></div>`).join('');
-    }
-    if (this.elCareer) {
-      const rec = this.records;
-      const showCareer = rec.flagshipsCleared > 0 || rec.highestPort > 1;
-      this.elCareer.classList.toggle('hidden', !showCareer);
-      if (showCareer) {
-        const bestStr = rec.bestClearSec !== null ? this.formatTime(rec.bestClearSec) : '--:--';
-        this.elCareer.textContent = `🏆 Best ${bestStr} · Top Port ${rec.highestPort} · Peak ×${rec.bestStreakMult.toFixed(1)} · ${rec.flagshipsCleared} Cleared`;
+    // Telemetry & live run stats inside menu (skip DOM writes while menu is closed!)
+    const menuOpen = this.sheetMenu && !this.sheetMenu.classList.contains('hidden');
+    if (menuOpen) {
+      const congPct = Math.round(this.sim.metrics.avgCongestion * 100);
+      const statsSig = `${this.sim.portIndex}:${this.sim.world.stats.shipsServed}:${this.sim.world.stats.trainsDispatched}:${this.sim.world.stats.stallsRescued || 0}:${this.records.flagshipsCleared}:${this.records.highestPort}`;
+      if (this.elRunStats && statsSig !== this.lastMenuStatsSig) {
+        this.lastMenuStatsSig = statsSig;
+        this.elRunStats.innerHTML = [
+          ['Port', `P${this.sim.portIndex} ${charter.city}`],
+          ['Ships', `${this.sim.world.stats.shipsServed}`],
+          ['Trains', `${this.sim.world.stats.trainsDispatched}`],
+          ['Rescues', `${this.sim.world.stats.stallsRescued || 0}`],
+        ].map(([k, v]) => `<div class="m-stat"><div class="m-stat-k">${k}</div><div class="m-stat-v">${v}</div></div>`).join('');
+        if (this.elCareer) {
+          const rec = this.records;
+          const showCareer = rec.flagshipsCleared > 0 || rec.highestPort > 1;
+          this.elCareer.classList.toggle('hidden', !showCareer);
+          if (showCareer) {
+            const bestStr = rec.bestClearSec !== null ? this.formatTime(rec.bestClearSec) : '--:--';
+            this.elCareer.textContent = `🏆 Best ${bestStr} · Top Port ${rec.highestPort} · Peak ×${rec.bestStreakMult.toFixed(1)} · ${rec.flagshipsCleared} Cleared`;
+          }
+        }
       }
+      this.elTelemetry.textContent = `${Math.round(fps)} FPS · ${meanTickMs.toFixed(2)} ms/tick · ${this.sim.fleet.units.length} Units · Cong ${congPct}%`;
     }
-    const congPct = Math.round(this.sim.metrics.avgCongestion * 100);
-    this.elTelemetry.textContent = `${Math.round(fps)} FPS · ${meanTickMs.toFixed(2)} ms/tick · ${this.sim.fleet.units.length} Units · Cong ${congPct}%`;
   }
 }

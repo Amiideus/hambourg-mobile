@@ -825,6 +825,102 @@ export class PortWorld {
     }
   }
 
+  packShipForJSON(ship) {
+    if (!ship) return null;
+    const hold = Array.isArray(ship.hold) ? ship.hold : [];
+    const holdLetters = hold.map((c) => c.letter).join('');
+    const holdVips = [];
+    for (let i = 0; i < hold.length; i += 1) {
+      if (hold[i].vip) {
+        holdVips.push({ idx: i, t: Math.round((hold[i].vipTimer || 0) * 10) / 10 });
+      }
+    }
+    return {
+      id: ship.id,
+      name: ship.name,
+      type: ship.type,
+      kind: ship.kind,
+      holdLetters,
+      holdVips,
+      initialCount: ship.initialCount,
+      patience: Math.round((ship.patience || 0) * 10) / 10,
+      maxPatience: ship.maxPatience,
+      demurragePerSec: ship.demurragePerSec,
+      inDemurrage: Boolean(ship.inDemurrage),
+      unloadingStalled: Boolean(ship.unloadingStalled),
+      skewLetter: ship.skewLetter || null,
+    };
+  }
+
+  unpackShipFromJSON(raw) {
+    if (!raw) return null;
+    const kind = raw.kind || 'CRATE';
+    let hold = [];
+    if (typeof raw.holdLetters === 'string') {
+      const vipMap = new Map();
+      if (Array.isArray(raw.holdVips)) {
+        for (let i = 0; i < raw.holdVips.length; i += 1) {
+          const v = raw.holdVips[i];
+          if (v && Number.isFinite(v.idx)) vipMap.set(v.idx, Number.isFinite(v.t) ? v.t : MOBILE_CONFIG.PAYOUTS.VIP_TIME_LIMIT);
+        }
+      }
+      hold = new Array(raw.holdLetters.length);
+      for (let i = 0; i < raw.holdLetters.length; i += 1) {
+        const letter = raw.holdLetters[i];
+        const isVip = vipMap.has(i);
+        hold[i] = {
+          id: this.nextCargoId++,
+          letter: MOBILE_CONFIG.CARGO_KEYS.includes(letter) ? letter : 'S',
+          kind,
+          vip: isVip,
+          vipTimer: isVip ? vipMap.get(i) : 0,
+        };
+      }
+    } else if (Array.isArray(raw.hold)) {
+      hold = raw.hold.map((c) => ({ ...c }));
+    }
+    return {
+      id: raw.id || this.nextShipId++,
+      name: raw.name || `MS-${String(raw.id || 1).padStart(2, '0')}`,
+      type: raw.type || 'CRATE_SHIP',
+      kind,
+      hold,
+      initialCount: Number.isFinite(raw.initialCount) ? raw.initialCount : Math.max(1, hold.length),
+      patience: Number.isFinite(raw.patience) ? raw.patience : MOBILE_CONFIG.SHIPS.CRATE_SHIP.patience,
+      maxPatience: Number.isFinite(raw.maxPatience) ? raw.maxPatience : MOBILE_CONFIG.SHIPS.CRATE_SHIP.patience,
+      demurragePerSec: Number.isFinite(raw.demurragePerSec) ? raw.demurragePerSec : 2,
+      inDemurrage: Boolean(raw.inDemurrage),
+      unloadingStalled: Boolean(raw.unloadingStalled),
+      skewLetter: MOBILE_CONFIG.CARGO_KEYS.includes(raw.skewLetter) ? raw.skewLetter : null,
+    };
+  }
+
+  packCargoList(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return '';
+    // Compact token per item: letter ('S'|'F'|'T'|'Z') + kind ('c'|'t') + optional '!<vipTimer>'
+    return arr.map((c) => {
+      const k = c.kind === 'TEU' ? 't' : 'c';
+      return c.vip ? `${c.letter}${k}!${Math.round((c.vipTimer || 0) * 10) / 10}` : `${c.letter}${k}`;
+    }).join(',');
+  }
+
+  unpackCargoList(raw) {
+    if (Array.isArray(raw)) return raw.map((c) => ({ ...c }));
+    if (typeof raw !== 'string' || raw.length === 0) return [];
+    const tokens = raw.split(',');
+    const out = new Array(tokens.length);
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
+      const letter = MOBILE_CONFIG.CARGO_KEYS.includes(tok[0]) ? tok[0] : 'S';
+      const kind = tok[1] === 't' ? 'TEU' : 'CRATE';
+      const bang = tok.indexOf('!');
+      const vip = bang >= 0;
+      const vipTimer = vip ? Math.max(0, Number(tok.slice(bang + 1)) || 0) : 0;
+      out[i] = { id: this.nextCargoId++, letter, kind, vip, vipTimer };
+    }
+    return out;
+  }
+
   toJSON() {
     return {
       nextCargoId: this.nextCargoId,
@@ -841,27 +937,43 @@ export class PortWorld {
       towRigUnlocked: this.towRigUnlocked,
       shipSpawnTimer: this.shipSpawnTimer,
       berths: this.berths.map((b) => ({
-        ...b,
-        ship: b.ship ? { ...b.ship, hold: b.ship.hold.map((c) => ({ ...c })) } : null,
-        staging: b.staging.map((c) => ({ ...c })),
+        id: b.id,
+        unlocked: b.unlocked,
+        hasWinch: b.hasWinch,
+        hasGantry: b.hasGantry,
+        ship: this.packShipForJSON(b.ship),
+        staging: this.packCargoList(b.staging),
+        unloadAccum: b.unloadAccum,
+        dockDelay: b.dockDelay,
       })),
-      shipQueue: this.shipQueue.map((s) => ({ ...s, hold: s.hold.map((c) => ({ ...c })) })),
+      shipQueue: this.shipQueue.map((s) => this.packShipForJSON(s)),
       bins: {
-        S: this.bins.S.map((c) => ({ ...c })),
-        F: this.bins.F.map((c) => ({ ...c })),
-        T: this.bins.T.map((c) => ({ ...c })),
-        Z: this.bins.Z.map((c) => ({ ...c })),
+        S: this.packCargoList(this.bins.S),
+        F: this.packCargoList(this.bins.F),
+        T: this.packCargoList(this.bins.T),
+        Z: this.packCargoList(this.bins.Z),
       },
       truckBays: this.truckBays.map((b) => ({
-        ...b,
+        id: b.id,
+        unlocked: b.unlocked,
         order: b.order ? { ...b.order, slots: b.order.slots.map((s) => ({ ...s })) } : null,
+        respawnTimer: b.respawnTimer,
       })),
       railTrain: this.railTrain
-        ? { ...this.railTrain, slots: this.railTrain.slots.map((s) => ({ ...s })) }
+        ? {
+          ...this.railTrain,
+          slots: undefined,
+          slotsPacked: this.railTrain.slots.map((s) => (s.filled ? s.letter.toLowerCase() : s.letter)).join(''),
+        }
         : null,
       railRespawnTimer: this.railRespawnTimer,
       cashBills: this.cashBills.map((b) => ({ ...b })),
-      pads: this.pads.map((p) => ({ ...p, costs: p.costs ? p.costs.slice() : null })),
+      pads: this.pads.map((p) => ({
+        id: p.id,
+        level: p.level,
+        paid: p.paid,
+        purchased: p.purchased,
+      })),
       stats: { ...this.stats },
     };
   }
@@ -881,29 +993,91 @@ export class PortWorld {
     this.conveyorAccum = Number.isFinite(data.conveyorAccum) ? data.conveyorAccum : 0;
     this.towRigUnlocked = Boolean(data.towRigUnlocked);
     this.shipSpawnTimer = Number.isFinite(data.shipSpawnTimer) ? data.shipSpawnTimer : 1.0;
-    this.berths = (data.berths || []).map((b) => ({
-      ...b,
-      ship: b.ship ? { ...b.ship, hold: (b.ship.hold || []).map((c) => ({ ...c })) } : null,
-      staging: (b.staging || []).map((c) => ({ ...c })),
-    }));
-    this.shipQueue = (data.shipQueue || []).map((s) => ({ ...s, hold: (s.hold || []).map((c) => ({ ...c })) }));
+
+    // Hydrate berths from MOBILE_CONFIG, merging saved mutable state by id
+    const savedBerths = new Map((data.berths || []).map((b) => [b.id, b]));
+    this.berths = MOBILE_CONFIG.BERTHS.map((cfg) => {
+      const sb = savedBerths.get(cfg.id);
+      return {
+        id: cfg.id,
+        unlocked: sb ? Boolean(sb.unlocked) : cfg.unlockedByDefault,
+        hasWinch: sb ? Boolean(sb.hasWinch) : false,
+        hasGantry: sb ? Boolean(sb.hasGantry) : false,
+        ship: sb && sb.ship ? this.unpackShipFromJSON(sb.ship) : null,
+        staging: sb ? this.unpackCargoList(sb.staging) : [],
+        unloadAccum: sb && Number.isFinite(sb.unloadAccum) ? sb.unloadAccum : 0,
+        dockDelay: sb && Number.isFinite(sb.dockDelay) ? sb.dockDelay : 0,
+      };
+    });
+
+    this.shipQueue = (data.shipQueue || []).map((s) => this.unpackShipFromJSON(s)).filter(Boolean);
     this.bins = {
-      S: ((data.bins && data.bins.S) || []).map((c) => ({ ...c })),
-      F: ((data.bins && data.bins.F) || []).map((c) => ({ ...c })),
-      T: ((data.bins && data.bins.T) || []).map((c) => ({ ...c })),
-      Z: ((data.bins && data.bins.Z) || []).map((c) => ({ ...c })),
+      S: this.unpackCargoList(data.bins && data.bins.S),
+      F: this.unpackCargoList(data.bins && data.bins.F),
+      T: this.unpackCargoList(data.bins && data.bins.T),
+      Z: this.unpackCargoList(data.bins && data.bins.Z),
     };
-    this.truckBays = (data.truckBays || []).map((b) => ({
-      ...b,
-      order: b.order ? { ...b.order, slots: b.order.slots.map((s) => ({ ...s })) } : null,
-    }));
-    this.railTrain = data.railTrain
-      ? { ...data.railTrain, slots: data.railTrain.slots.map((s) => ({ ...s })) }
-      : null;
+
+    // Hydrate truck bays from MOBILE_CONFIG, merging saved mutable state by id
+    const savedBays = new Map((data.truckBays || []).map((b) => [b.id, b]));
+    this.truckBays = MOBILE_CONFIG.TRUCK_BAYS.map((cfg) => {
+      const sb = savedBays.get(cfg.id);
+      return {
+        id: cfg.id,
+        unlocked: sb ? Boolean(sb.unlocked) : cfg.unlockedByDefault,
+        order: sb && sb.order ? { ...sb.order, slots: (sb.order.slots || []).map((s) => ({ ...s })) } : null,
+        respawnTimer: sb && Number.isFinite(sb.respawnTimer) ? sb.respawnTimer : 0,
+      };
+    });
+
+    if (data.railTrain) {
+      let slots = [];
+      if (typeof data.railTrain.slotsPacked === 'string') {
+        slots = data.railTrain.slotsPacked.split('').map((ch) => {
+          const upper = ch.toUpperCase();
+          return {
+            letter: MOBILE_CONFIG.CARGO_KEYS.includes(upper) ? upper : 'S',
+            filled: ch !== upper,
+          };
+        });
+      } else if (Array.isArray(data.railTrain.slots)) {
+        slots = data.railTrain.slots.map((s) => ({ ...s }));
+      }
+      const { slotsPacked: _ignored, ...rest } = data.railTrain;
+      this.railTrain = { ...rest, slots };
+    } else {
+      this.railTrain = null;
+    }
     this.railRespawnTimer = data.railRespawnTimer || 0;
     this.cashBills = (data.cashBills || []).map((b) => ({ ...b }));
     this.enforceCashBillCap();
-    this.pads = (data.pads || []).map((p) => ({ ...p, costs: p.costs ? p.costs.slice() : null }));
+
+    // Always hydrate pads from fresh MOBILE_CONFIG geometry/costs, merging mutable state by id
+    const savedPads = new Map((data.pads || []).map((p) => [p.id, p]));
+    this.pads = MOBILE_CONFIG.UPGRADE_PADS.map((cfg) => {
+      const sp = savedPads.get(cfg.id);
+      const maxLevel = cfg.maxLevel || 1;
+      const level = sp && Number.isFinite(sp.level) ? Math.min(maxLevel, Math.max(0, sp.level)) : 0;
+      const purchased = sp ? (Boolean(sp.purchased) || level >= maxLevel) : false;
+      const paid = !purchased && sp && Number.isFinite(sp.paid) ? Math.max(0, sp.paid) : 0;
+      return {
+        id: cfg.id,
+        label: cfg.label,
+        x: cfg.x,
+        y: cfg.y,
+        w: cfg.w,
+        h: cfg.h,
+        cost: cfg.cost,
+        costs: cfg.costs ? cfg.costs.slice() : null,
+        maxLevel,
+        level,
+        prereq: cfg.prereq,
+        paid,
+        dwell: 0,
+        purchased,
+      };
+    });
+
     if (data.stats) this.stats = { ...this.stats, ...data.stats };
   }
 }

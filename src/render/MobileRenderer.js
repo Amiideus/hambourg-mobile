@@ -293,24 +293,24 @@ export class MobileRenderer {
       ctx.stroke();
     }
 
-    // Offshore waiting queue hulls
+    // Offshore waiting queue hulls (kept high above docked ship patience bars & labels)
     const q = sim.world.shipQueue;
     for (let i = 0; i < Math.min(4, q.length); i += 1) {
       const ship = q[i];
-      const qx = 90 + i * 215;
-      const qy = 56;
-      const hw = ship.type === 'GIANT_SHIP' ? 88 : 66;
+      const qx = 96 + i * 204;
+      const qy = 24;
+      const hw = ship.type === 'GIANT_SHIP' ? 78 : 60;
       ctx.fillStyle = ship.inDemurrage ? '#7F1D1D' : '#253C4D';
-      drawRoundedRect(ctx, qx - hw * 0.5, qy - 16, hw, 32, 10);
+      drawRoundedRect(ctx, qx - hw * 0.5, qy - 11, hw, 22, 8);
       ctx.fill();
       ctx.strokeStyle = ship.inDemurrage ? '#F87171' : 'rgba(244,241,222,0.35)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.fillStyle = '#E2E8F0';
-      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.font = '700 9px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${ship.name} · ${ship.hold.length}`, qx, qy);
+      ctx.fillText(`${ship.name} · ${ship.hold.length}`, qx, qy + 0.5);
     }
 
     // Shoreline foam & quay wall shadow
@@ -532,35 +532,54 @@ export class MobileRenderer {
 
   drawShip(ctx, ship, cx, cy) {
     const isGiant = ship.type === 'GIANT_SHIP';
-    const isFeeder = ship.type === 'FEEDER_SHIP';
-    const w = isGiant ? 236 : isFeeder ? 196 : 162;
-    const h = isGiant ? 66 : 52;
+    const shipCfg = MOBILE_CONFIG.SHIPS[ship.type] || MOBILE_CONFIG.SHIPS.CRATE_SHIP;
+    const w = shipCfg.renderW || 162;
+    const h = shipCfg.renderH || 52;
+    const bowLen = isGiant ? 20 : 16;
+    const leftX = cx - w * 0.5;
+    const rightX = cx + w * 0.5;
+    const topY = cy - h * 0.5;
+    const botY = cy + h * 0.5;
+
+    const traceHull = (ox = 0, oy = 0) => {
+      ctx.beginPath();
+      ctx.moveTo(leftX + ox, cy + oy);
+      ctx.quadraticCurveTo(leftX + bowLen * 0.45 + ox, topY + oy, leftX + bowLen + ox, topY + oy);
+      ctx.lineTo(rightX - 10 + ox, topY + oy);
+      ctx.quadraticCurveTo(rightX + ox, topY + oy, rightX + ox, topY + 10 + oy);
+      ctx.lineTo(rightX + ox, botY - 10 + oy);
+      ctx.quadraticCurveTo(rightX + ox, botY + oy, rightX - 10 + ox, botY + oy);
+      ctx.lineTo(leftX + bowLen + ox, botY + oy);
+      ctx.quadraticCurveTo(leftX + bowLen * 0.45 + ox, botY + oy, leftX + ox, cy + oy);
+      ctx.closePath();
+    };
 
     // Water shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-    drawRoundedRect(ctx, cx - w * 0.5 + 4, cy - h * 0.5 + 6, w, h, 18);
+    traceHull(4, 6);
     ctx.fill();
 
     // Hull
     ctx.fillStyle = ship.inDemurrage ? '#8B2635' : isGiant ? '#1E293B' : '#2E4057';
-    drawRoundedRect(ctx, cx - w * 0.5, cy - h * 0.5, w, h, 18);
+    traceHull(0, 0);
     ctx.fill();
     ctx.strokeStyle = ship.inDemurrage ? '#FF8A95' : '#9FB3C8';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
 
     // Hold deck
-    const deckW = w - 46;
+    const deckW = w - bowLen - 34;
     const deckH = h - 18;
+    const deckX = leftX + bowLen + 2;
     ctx.fillStyle = '#14213D';
-    drawRoundedRect(ctx, cx - deckW * 0.5 - 10, cy - deckH * 0.5, deckW, deckH, 6);
+    drawRoundedRect(ctx, deckX, cy - deckH * 0.5, deckW, deckH, 5);
     ctx.fill();
 
     // Remaining cargo visual bar blocks
     const ratio = ship.initialCount > 0 ? ship.hold.length / ship.initialCount : 0;
-    const cols = isGiant ? 10 : 6;
+    const cols = isGiant ? 8 : 6;
     const filledBlocks = Math.ceil(ratio * cols * 2);
-    const bw = (deckW - 10) / cols;
+    const bw = (deckW - 8) / cols;
     const bh = (deckH - 8) / 2;
     for (let idx = 0; idx < filledBlocks; idx += 1) {
       const col = idx % cols;
@@ -568,12 +587,12 @@ export class MobileRenderer {
       const sample = ship.hold[Math.min(ship.hold.length - 1, idx)];
       const ct = MOBILE_CONFIG.CARGO_TYPES[sample ? sample.letter : 'S'];
       ctx.fillStyle = ct.bg;
-      ctx.fillRect(cx - deckW * 0.5 - 5 + col * bw + 1, cy - deckH * 0.5 + 4 + row * bh + 1, bw - 2, bh - 2);
+      ctx.fillRect(deckX + 4 + col * bw + 1, cy - deckH * 0.5 + 4 + row * bh + 1, bw - 2, bh - 2);
     }
 
     // White bridge superstructure on right stern
     ctx.fillStyle = '#F4F1DE';
-    drawRoundedRect(ctx, cx + w * 0.5 - 30, cy - h * 0.5 + 8, 22, h - 16, 4);
+    drawRoundedRect(ctx, rightX - 24, topY + 8, 17, h - 16, 4);
     ctx.fill();
 
     // Patience progress bar above ship
@@ -733,11 +752,11 @@ export class MobileRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText('⬇  AUTO-SORT INTAKE  (ANY S / F / T / Z)  ⬇', ip.x + ip.w * 0.5, ip.y + ip.h * 0.5);
 
-    // Warehouse -> Rail Conveyor Belt (animated across pillar lane x:136..752, y:454..470)
+    // Warehouse -> Rail Conveyor Belt (animated across pillar lane x:132..754, y:454..470)
     if (sim.world.conveyorUnlocked) {
-      const bx = 136;
+      const bx = 132;
       const by = 454;
-      const bw = 616;
+      const bw = 622;
       const bh = 16;
       const turbo = sim.overclockTimer > 0;
       ctx.fillStyle = '#0F172A';
@@ -767,7 +786,7 @@ export class MobileRenderer {
       for (let i = 0; i < this.beltParcels.length; i += 1) {
         const bp = this.beltParcels[i];
         const p = Math.min(1, bp.t / bp.dur);
-        const px = bp.startX + (748 - bp.startX) * p;
+        const px = bp.startX + (754 - bp.startX) * p;
         this.drawCargoUnit(ctx, px - 8, by + 0.5, 14, bp.letter, 'TEU', false);
       }
     }

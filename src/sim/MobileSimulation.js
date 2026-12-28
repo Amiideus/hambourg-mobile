@@ -29,6 +29,7 @@ export class MobileSimulation {
     this.time = 0;
     if (!preservePrestige || !this.blueprints) {
       this.portIndex = 1;
+      this.devTainted = false;
       this.blueprints = {
         points: 0,
         totalEarned: 0,
@@ -933,8 +934,13 @@ export class MobileSimulation {
     }
   }
 
+  markDevTainted() {
+    this.devTainted = true;
+  }
+
   loadMobileMidGame() {
     this.reset(2026);
+    this.devTainted = true;
     const ids = ['pad_winch1', 'pad_porter1', 'pad_cap1', 'pad_warehouse', 'pad_bay3', 'pad_road_main', 'pad_berth2', 'pad_garage', 'pad_forklift2'];
     for (let i = 0; i < ids.length; i += 1) {
       const pad = this.world.getPad(ids[i]);
@@ -949,11 +955,16 @@ export class MobileSimulation {
     }
     this.world.berths[1].ship = this.world.createShip('CRATE_SHIP');
     this.updateAct();
+    this.completedContractIds = MOBILE_CONFIG.ENDGAME.CONTRACTS
+      .filter((c) => c.minAct < 2)
+      .map((c) => c.id);
     this.assignNextContract();
+    this.drainEvents();
   }
 
   loadMobileMegaPort() {
     this.reset(4040);
+    this.devTainted = true;
     this.unlockAllPads();
     this.cash = 2500;
     this.foreman.x = 380;
@@ -981,9 +992,14 @@ export class MobileSimulation {
       this.world.truckBays[i].unlocked = true;
       this.world.spawnTruckOrder(this.world.truckBays[i]);
     }
+    this.world.stats.trainsSpawned = 1;
     this.world.spawnRailTrain(28, true);
     this.updateAct();
+    this.completedContractIds = MOBILE_CONFIG.ENDGAME.CONTRACTS
+      .filter((c) => c.minAct < 4)
+      .map((c) => c.id);
     this.assignNextContract();
+    this.drainEvents();
   }
 
   step(dt = MOBILE_CONFIG.FIXED_DT) {
@@ -1073,11 +1089,12 @@ export class MobileSimulation {
 
   toJSON() {
     return {
-      version: 2,
+      version: 3,
       seed: this.seed,
       time: this.time,
       cash: this.cash,
       act: this.act,
+      devTainted: Boolean(this.devTainted),
       portIndex: this.portIndex,
       blueprints: { ...this.blueprints },
       contractsCompleted: this.contractsCompleted,
@@ -1106,6 +1123,7 @@ export class MobileSimulation {
     this.seed = (data.seed || 1337) >>> 0;
     this.rng = mulberry32(this.seed);
     this.time = Number.isFinite(data.time) ? data.time : 0;
+    this.devTainted = Boolean(data.devTainted);
     this.portIndex = Number.isFinite(data.portIndex) && data.portIndex >= 1 ? data.portIndex : 1;
     const bp = data.blueprints || {};
     this.blueprints = {
